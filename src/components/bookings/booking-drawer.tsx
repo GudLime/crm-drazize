@@ -15,7 +15,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, canRetrySync, statusLabel, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, puntoDelEvento, canRetrySync, statusLabel, type Booking } from "./booking-look";
 
 /**
  * 215 — La cita, abierta, sin salir del calendario. Tiene TODO lo que tenía la
@@ -114,7 +114,7 @@ export function BookingDrawer({
           {/* Qué y cuándo */}
           <section className="space-y-3 border-b p-4">
             <div className="flex items-start gap-3">
-              <span aria-hidden className={cn("mt-1.5 h-3 w-3 shrink-0 rounded-full", tone.dot)} />
+              <span aria-hidden className={cn("mt-1.5 h-3 w-3 shrink-0 rounded-full", tone.dot)} style={puntoDelEvento(b)} />
               <div className="min-w-0">
                 <p
                   className={cn(

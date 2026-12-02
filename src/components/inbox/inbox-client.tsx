@@ -135,6 +135,13 @@ export function InboxClient({
   useEffect(() => {
     if (derivadasParam === "1") setResponsable(DERIVADAS);
   }, [derivadasParam]);
+  // v8 — Por defecto, el admin abre sus propias oportunidades abiertas («Solo míos»).
+  const yaPuseElDefecto = useRef(false);
+  useEffect(() => {
+    if (!equipo.admin || yaPuseElDefecto.current) return;
+    yaPuseElDefecto.current = true;
+    if (derivadasParam !== "1") setResponsable((r) => (r === RESPONSABLE_POR_DEFECTO ? "yo" : r));
+  }, [equipo.admin, derivadasParam]);
   const opcionesResponsable = useMemo(
     () =>
       equipo.admin

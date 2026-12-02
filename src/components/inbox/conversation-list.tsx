@@ -1,11 +1,13 @@
 "use client";
 
 import { LogoEmpresa } from "@/components/logo-empresa";
+import { OrigenIcono } from "@/components/ventas/origen-icono";
+import { useIconosDeOrigen } from "@/components/inicio/oportunidades-de-inicio";
+import { colorDeEtapa } from "@/lib/colores-etapa";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
 import { useEffect, useRef, useState } from "react";
-import { Clock3, Inbox, Megaphone, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
+import { Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
-import { etiquetaDeOrigen, titularDeOrigen } from "@/lib/anuncios";
 import { CHANNEL_LABEL, type Channel } from "@/lib/channels";
 import { ChannelBadge } from "@/components/channel-badge";
 import { matchesQuery } from "@/lib/search";
@@ -124,7 +126,11 @@ export function ConversationList({
     return () => clearTimeout(t);
   }, [avisoAsignado]);
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
-  const [filter, setFilter] = useState<"all" | "unread">("all");
+  // v8 — «Abiertos | Cerrados»: Cerrados es el archivo de las oportunidades
+  // cerradas. «No leídas» pasó al menú «Filtrar».
+  const [filter, setFilter] = useState<"abiertos" | "cerrados">("abiertos");
+  const [soloNoLeidas, setSoloNoLeidas] = useState(false);
+  const iconosOrigen = useIconosDeOrigen();
   const [soloPorVencer, setSoloPorVencer] = useState(false);
   const [soloAnuncios, setSoloAnuncios] = useState(false);
   // v7 — Solo los contactos de la empresa.
@@ -231,18 +237,26 @@ export function ConversationList({
     (c) =>
       (!soloPorVencer || porVencer(c)) &&
       (!soloAnuncios || c.anuncio !== null) &&
-      (!soloEmpresa || Boolean(c.contact.deLaEmpresa))
+      (!soloEmpresa || Boolean(c.contact.deLaEmpresa)) &&
+      (!soloNoLeidas || c.unreadCount > 0)
   );
-  const unreadCount = filtrado.filter((c) => c.unreadCount > 0).length;
-  const visible = filter === "unread" ? filtrado.filter((c) => c.unreadCount > 0) : filtrado;
+  const unreadCount = inInbox.filter((c) => c.unreadCount > 0).length;
+  const cerrados = filtrado.filter((c) => c.oportunidad?.archivada);
+  const abiertos = filtrado.filter((c) => !c.oportunidad?.archivada);
+  const visible = filter === "cerrados" ? cerrados : abiertos;
   visibleRef.current = visible.map((c) => c.id);
   const pestanas: { id: typeof filter; label: string; count: number }[] = [
-    { id: "all", label: "Todas", count: filtrado.length },
-    { id: "unread", label: "No leídas", count: unreadCount },
+    { id: "abiertos", label: "Abiertos", count: abiertos.length },
+    { id: "cerrados", label: "Cerrados", count: cerrados.length },
   ];
   const nFiltros =
-    (stage !== "all" ? 1 : 0) + (soloPorVencer ? 1 : 0) + (soloAnuncios ? 1 : 0) + (soloEmpresa ? 1 : 0);
+    (stage !== "all" ? 1 : 0) +
+    (soloPorVencer ? 1 : 0) +
+    (soloAnuncios ? 1 : 0) +
+    (soloEmpresa ? 1 : 0) +
+    (soloNoLeidas ? 1 : 0);
   function limpiarFiltros() {
+    setSoloNoLeidas(false);
     setStage("all");
     setSoloPorVencer(false);
     setSoloAnuncios(false);
@@ -423,6 +437,16 @@ export function ConversationList({
                     <span className="font-mono text-[11px] text-text-3">{venciendo.length}</span>
                   </label>
                 )}
+                <label className="flex cursor-pointer items-center gap-2 text-[13px]">
+                  <input
+                    type="checkbox"
+                    checked={soloNoLeidas}
+                    onChange={(e) => setSoloNoLeidas(e.target.checked)}
+                    className="h-4 w-4 accent-[var(--accent)]"
+                  />
+                  <span className="flex-1">No leídas</span>
+                  <span className="font-mono text-[11px] text-text-3">{unreadCount}</span>
+                </label>
                 {(deAnuncios.length > 0 || soloAnuncios) && (
                   <label className="flex cursor-pointer items-center gap-2 text-[13px]">
                     <input
@@ -477,6 +501,7 @@ export function ConversationList({
               <FiltroPuesto texto="De anuncios" onQuitar={() => setSoloAnuncios(false)} />
             )}
             {soloEmpresa && <FiltroPuesto texto="De la empresa" onQuitar={() => setSoloEmpresa(false)} />}
+            {soloNoLeidas && <FiltroPuesto texto="No leídas" onQuitar={() => setSoloNoLeidas(false)} />}
           </div>
         )}
       </div>
@@ -506,7 +531,7 @@ export function ConversationList({
             {/* 028: un canal en el que nadie ha escrito no es una búsqueda fallida. */}
             {inbox !== "all" &&
             !query &&
-            filter === "all" &&
+            filter === "abiertos" &&
             nFiltros === 0 &&
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
@@ -519,6 +544,15 @@ export function ConversationList({
               const active = selectedId === c.id;
               return (
                 <li key={c.id} className="relative border-b border-border">
+                  {/* v8 — La barrita del color de la etapa de su oportunidad. */}
+                  {c.oportunidad && (
+                    <span
+                      aria-hidden
+                      title={c.stageName ?? undefined}
+                      className="absolute inset-y-0 left-0 z-[1] w-[3px]"
+                      style={{ background: colorDeEtapa(c.oportunidad.estado).solido }}
+                    />
+                  )}
                   <button
                     onClick={() => onSelect(c.id)}
                     onContextMenu={
@@ -555,7 +589,18 @@ export function ConversationList({
                           >
                             {c.contact.name}
                           </span>
-                          {c.contact.deLaEmpresa && <LogoEmpresa />}
+                          {/* v8 — El logo del origen (o el de la empresa). */}
+                          {c.contact.deLaEmpresa ? (
+                            <LogoEmpresa />
+                          ) : c.oportunidad?.origen ? (
+                            <span title={c.oportunidad.origen} className="inline-flex shrink-0">
+                              <OrigenIcono
+                                icono={iconosOrigen.get(c.oportunidad.origen)?.icono ?? null}
+                                imagen={iconosOrigen.get(c.oportunidad.origen)?.imagen}
+                                className="size-3.5"
+                              />
+                            </span>
+                          ) : null}
                         </span>
                         <span
                           className={cn(
@@ -618,18 +663,6 @@ export function ConversationList({
                           <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
                             <UserRound className="h-3 w-3" strokeWidth={1.7} />
                             Atención humana
-                          </span>
-                        )}
-                        {c.anuncio && (
-                          <span
-                            className="inline-flex min-w-0 items-center gap-1 rounded-full border border-info-soft bg-info-tint px-2 py-0.5 text-[11px] text-info-text"
-                            title={titularDeOrigen(c.anuncio.headline, c.anuncio.sourceType)}
-                          >
-                            <Megaphone className="h-3 w-3 shrink-0" strokeWidth={1.7} />
-                            <span className="truncate">
-                              {etiquetaDeOrigen(c.anuncio.sourceType)}
-                              {c.anuncio.headline ? ` · ${c.anuncio.headline}` : ""}
-                            </span>
                           </span>
                         )}
                       </span>

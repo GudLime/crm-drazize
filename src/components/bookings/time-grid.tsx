@@ -7,13 +7,12 @@ import {
   dayHeading,
   hhmm,
   layoutOverlaps,
-  offHoursBands,
   workingBands,
   type DaySegment,
 } from "@/lib/time/calendar";
 import type { WeeklyHours } from "@/server/agenda/settings";
 import { cn } from "@/lib/utils";
-import { bookingTitle, bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
+import { bookingTitle, bookingTone, cajaDelEvento, hasDeliveryIssue, type Booking } from "./booking-look";
 
 /**
  * 215 — La rejilla de horas de las vistas Día y Semana, como Google Calendar:
@@ -184,7 +183,6 @@ export function TimeGrid({
             key={day}
             day={day}
             placed={byDay.get(day) ?? []}
-            weeklyHours={weeklyHours}
             nowMinutes={day === today ? nowMinutes : null}
             narrow={multi}
             selectedId={selectedId}
@@ -202,7 +200,6 @@ export function TimeGrid({
 function DayColumn({
   day,
   placed,
-  weeklyHours,
   nowMinutes,
   narrow,
   selectedId,
@@ -215,7 +212,6 @@ function DayColumn({
   placed: Placed[];
   onSelectTarea?: (t: TareaCal) => void;
   renderIconoTarea?: (tipo: string) => React.ReactNode;
-  weeklyHours: WeeklyHours;
   nowMinutes: number | null;
   /** Columna de semana: en el celular mide ~90 px. */
   narrow: boolean;
@@ -236,14 +232,8 @@ function DayColumn({
         onEmptySlot(day, hhmm(minutes));
       }}
     >
-      {offHoursBands(weeklyHours, day).map((b) => (
-        <div
-          key={b.startMin}
-          aria-hidden
-          className="cal-off pointer-events-none absolute inset-x-0"
-          style={{ top: (b.startMin / 60) * HOUR_PX + 1, height: ((b.endMin - b.startMin) / 60) * HOUR_PX - 1 }}
-        />
-      ))}
+      {/* v8 — Sin gris fuera del horario de atención: una persona puede
+          agendar a cualquier hora (la IA sigue con el horario del edificio). */}
 
       {placed.map((p) =>
         p.tarea ? (
@@ -384,6 +374,8 @@ function EventBlock({
         width: `calc(${100 / cols}% - 4px)`,
         // La primera línea, centrada en el alto de la cita.
         paddingTop: compact ? Math.max(1, (height - 14) / 2) : undefined,
+        // v8 — El color del edificio.
+        ...cajaDelEvento(b),
       }}
     >
       <span className="flex min-w-0 max-w-full items-center gap-1 font-semibold">

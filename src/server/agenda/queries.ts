@@ -34,6 +34,8 @@ export type BookingListItem = {
   modo?: "visita" | "reunion" | null;
   edificioId?: string | null;
   responsableId?: string | null;
+  /** v8 — El color del edificio de la visita (clave de la paleta o #hex), o null. */
+  edificioColor?: string | null;
 };
 
 /** Tope del listado sin rango: el de siempre, que leen los guiones E2E. */
@@ -58,6 +60,7 @@ type Row = {
   booking: typeof schema.booking.$inferSelect;
   contactId: string | null;
   contactName: string | null;
+  edificioColor: string | null;
 };
 
 function baseQuery() {
@@ -66,9 +69,12 @@ function baseQuery() {
       booking: schema.booking,
       contactId: schema.contact.id,
       contactName: schema.contact.name,
+      // v8 — El color del edificio: el del evento en el calendario.
+      edificioColor: schema.edificio.color,
     })
     .from(schema.booking)
-    .leftJoin(schema.contact, eq(schema.booking.contactId, schema.contact.id));
+    .leftJoin(schema.contact, eq(schema.booking.contactId, schema.contact.id))
+    .leftJoin(schema.edificio, eq(schema.booking.edificioId, schema.edificio.id));
 }
 
 /** Las últimas 200 citas: el listado de siempre, para quien no pide rango. */
@@ -160,5 +166,6 @@ function toListItem(r: Row, timezone: string): BookingListItem {
     modo: r.booking.modo ?? null,
     edificioId: r.booking.edificioId ?? null,
     responsableId: r.booking.responsableUserId ?? null,
+    edificioColor: r.booking.edificioId ? (r.edificioColor ?? null) : null,
   };
 }

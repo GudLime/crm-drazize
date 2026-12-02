@@ -1,4 +1,5 @@
 import { and, desc, eq, gt, sql, type SQL } from "drizzle-orm";
+import { aOportunidadDeLista, type OportunidadDeLista } from "@/lib/bandeja-archivo";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { isWindowOpen, replyWindow, windowRemainingMs } from "@/server/inbox/window";
@@ -66,6 +67,17 @@ export async function listConversations(
     limit 1
   )`;
 
+  // v8 — La oportunidad que representa al contacto en la lista: la abierta,
+  // y si no hay, la última cerrada.
+  const oportunidadSql = sql<OportunidadDeLista | null>`(
+    select json_build_object('estado', o.estado, 'origen', o.origen, 'cerradaAt', (extract(epoch from o.cerrada_at) * 1000)::bigint)
+    from oportunidad o
+    where o.organization_id = ${schema.conversation.organizationId}
+      and o.contact_id = ${schema.contact.id}
+    order by (o.cerrada_at is null) desc, o.updated_at desc
+    limit 1
+  )`;
+
   const rows = await db
     .select({
       conversation: schema.conversation,
@@ -73,6 +85,7 @@ export async function listConversations(
       preview: previewSql,
       stageName: stageSql,
       anuncio: anuncioDeLista,
+      oportunidad: oportunidadSql,
     })
     .from(schema.conversation)
     .innerJoin(
@@ -100,10 +113,13 @@ export async function listConversations(
       r.contact,
       r.preview,
       sinEmbudo ? null : r.stageName,
-      aAnuncioDeLista(r.anuncio)
+      aAnuncioDeLista(r.anuncio),
+      aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt)
     )
   );
 }
+
+
 
 export async function getConversation(
   organizationId: string,
@@ -163,7 +179,8 @@ export function serializeConversation(
   contact: typeof schema.contact.$inferSelect,
   preview: string | null = null,
   stageName: string | null = null,
-  anuncio: ConversationDto["anuncio"] = null
+  anuncio: ConversationDto["anuncio"] = null,
+  oportunidad: ConversationDto["oportunidad"] = null
 ): ConversationDto {
   const caps = capabilitiesFor(c.channel);
   // 024: la extensión humana solo existe en los canales que la declaran.
@@ -181,6 +198,7 @@ export function serializeConversation(
       deLaEmpresa: (contact.tiposContacto ?? []).includes("propio"),
     },
     stageName,
+    oportunidad,
     aiEnabled: c.aiEnabled,
     handoffAt: c.handoffAt?.toISOString() ?? null,
     handoffReason: c.handoffReason,

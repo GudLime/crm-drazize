@@ -477,7 +477,6 @@ function VentanaNuevaTarea({
             <div className="mt-2 rounded-lg border border-border p-2">
               <Calendario
                 valor={otra}
-                deshabilitarAntesDe={hoyISO()}
                 onElegir={(f) => {
                   setOtra(f);
                   setVerCalendario(false);

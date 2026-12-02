@@ -1199,6 +1199,16 @@ export async function crearTarea(
   userId: string | null = null
 ): Promise<TareaDto> {
   const valores = await valoresTarea(organizationId, datos);
+  // v8 — Una tarea que se carga con fecha pasada ya ocurrió: queda hecha
+  // («Listo»; una visita o reunión pasa a cita en «Vino»). Un WhatsApp
+  // programado en el pasado no se manda.
+  if (
+    valores.fecha &&
+    valores.fecha.getTime() < Date.now() &&
+    (valores.estado === "realizar" || valores.estado === "programado")
+  ) {
+    valores.estado = "listo";
+  }
   const responsableUserId = datos.responsableId !== undefined ? datos.responsableId : userId;
   await exigirMiembro(organizationId, responsableUserId);
   const [fila] = await getDb()

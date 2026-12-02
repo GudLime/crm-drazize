@@ -9,6 +9,13 @@ export type ConversationDto = {
   /** v7 — `deLaEmpresa`: el contacto es de la empresa (tipo «propio»): fuera de los flujos. */
   contact: { id: string; name: string; phone: string | null; deLaEmpresa?: boolean };
   stageName: string | null;
+  /**
+   * v8 — La oportunidad del contacto (la abierta, o la última cerrada): su
+   * etapa da el color de la barrita y su origen el logo junto al nombre.
+   * `archivada`: cerrada, sin otra abierta y sin mensajes del cliente desde
+   * el cierre → va a la pestaña «Cerrados».
+   */
+  oportunidad?: { estado: string; origen: string | null; archivada: boolean } | null;
   aiEnabled: boolean;
   handoffAt: string | null;
   handoffReason: string | null;
