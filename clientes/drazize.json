@@ -1,0 +1,35 @@
+{
+  "version": 1,
+  "cliente": "Consultorio Dr. Azize",
+  "rubro": "salud",
+  "inmobiliario": false,
+  "oportunidad": {
+    "nombre": "Turno",
+    "nombrePlural": "Turnos",
+    "grupoMenu": "Consultorio",
+    "estados": [
+      { "estado": "recibido", "nombre": "Recibido" },
+      { "estado": "conoce_informacion", "nombre": "Conoce información" },
+      { "estado": "reservo", "nombre": "Turno confirmado" },
+      { "estado": "compro", "nombre": "Asistió" },
+      { "estado": "no_calificado", "nombre": "Ausente" },
+      { "estado": "perdido", "nombre": "Canceló" }
+    ],
+    "motivosCierre": ["Canceló el paciente", "Canceló el consultorio", "No respondió"],
+    "cierrePorSinRespuesta": false,
+    "pasoDeCierre": "Cierre",
+    "abrirConCadaLead": true
+  },
+  "menu": {
+    "trabajo": ["turnos", "inbox", "oportunidades", "contacts", "results"],
+    "nombres": {
+      "turnos": "Agenda",
+      "contacts": "Pacientes",
+      "results": "Dashboard"
+    },
+    "ocultar": ["inicio", "pipeline", "tareas", "bookings"]
+  },
+  "chat": {
+    "ficha": false
+  }
+}
