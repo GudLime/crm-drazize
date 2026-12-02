@@ -34,6 +34,7 @@ export function AppShell({
   apariencia,
   commit,
   agenda = false,
+  turnos = false,
   kicker,
   objetos = [],
   vocabulario = VOCABULARIO_POR_DEFECTO,
@@ -48,6 +49,8 @@ export function AppShell({
   commit?: ResolvedCommit;
   /** 015 — ¿esta instancia tiene agenda? Lo decide el servidor. */
   agenda?: boolean;
+  /** 072 — ¿esta instancia da turnos de consultorio? Lo decide el servidor. */
+  turnos?: boolean;
   /** 028 — La etiqueta bajo el logo (`navKicker`). */
   kicker?: string;
   /** 070 — Los objetos personalizados del cliente, para el menú. */
@@ -105,6 +108,7 @@ export function AppShell({
         role={role}
         apariencia={apariencia}
         agenda={agenda}
+        turnos={turnos}
         objetos={objetos}
         kicker={kicker}
         open={navOpen}
@@ -128,7 +132,7 @@ export function AppShell({
         {/* 056 — El tiempo real caído se ve desde cualquier pantalla. */}
         <BandaSinConexion />
         {/* 055 — Ctrl+K y «?» desde cualquier pantalla. */}
-        <AtajosGlobales agenda={agenda} role={role} />
+        <AtajosGlobales agenda={agenda} turnos={turnos} role={role} />
 
         {/* La Bandeja trae sus propias tarjetas (lista, hilo, panel); el resto
             de las pantallas vive en una sola. */}

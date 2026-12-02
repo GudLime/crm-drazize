@@ -16,6 +16,8 @@ import { armarHuecos, daysWithAgenda } from "@/server/agenda/spread";
 import { replaceOffers } from "@/server/agenda/offers";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { huecosParaElBot, respuestaDeError } from "@/server/reservas/bot";
+import { turnosEnabled } from "@/server/turnos/flag";
+import { huecosParaElBot as huecosDeTurnos, respuestaDeError as errorDeTurnos } from "@/server/turnos/bot";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +62,7 @@ function clamp(raw: string | null, l: { min: number; max: number; def: number })
 export async function GET(req: Request) {
   // La bandera se evalúa ANTES que la llave: si esta instancia no tiene
   // agenda, el endpoint no existe — no hay nada que autenticar.
-  if (!agendaEnabled() && !reservasEnabled()) return agendaDisabledResponse();
+  if (!agendaEnabled() && !reservasEnabled() && !turnosEnabled()) return agendaDisabledResponse();
 
   const denied = requireBotKey(req);
   if (denied) return denied;
@@ -103,6 +105,16 @@ export async function GET(req: Request) {
   const limit = clamp(url.searchParams.get("limit"), LIMITS.limit);
   const perDay = clamp(url.searchParams.get("perDay"), LIMITS.perDay);
   const days = clamp(url.searchParams.get("days"), LIMITS.days);
+
+  if (turnosEnabled()) {
+    try {
+      return Response.json(
+        await huecosDeTurnos(organizationId, { conversationId, date, limit, perDay, days })
+      );
+    } catch (err) {
+      return errorDeTurnos(err);
+    }
+  }
 
   if (reservasEnabled()) {
     try {

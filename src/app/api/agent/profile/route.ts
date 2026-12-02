@@ -11,6 +11,7 @@ import {
 } from "@/lib/agent-roles";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { reservasEnabled } from "@/server/reservas/flag";
+import { turnosEnabled } from "@/server/turnos/flag";
 import { leerConfigDespacho, urlSaludCerebro } from "@/server/brains/config";
 import { getBrainHealth } from "@/server/bot/status";
 import { guardarVersionAnterior } from "@/server/agente/instrucciones-versiones";
@@ -41,7 +42,7 @@ export const GET = withAdmin(async (session) => {
     },
     // 034 — Sin la bandera, la pantalla no ofrece agendar ni reprogramar.
     // 071 — Con Reservas el agente también reserva (en el módulo de Reservas).
-    agendaEnabled: agendaEnabled() || reservasEnabled(),
+    agendaEnabled: agendaEnabled() || reservasEnabled() || turnosEnabled(),
     aiConfigured: estado.activa,
     // Por qué no (sin configurar, llave rechazada, sin saldo): la pantalla
     // Agente lo dice con el enlace a Ajustes → IA.

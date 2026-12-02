@@ -45,6 +45,9 @@ export const envSchema = z.object({
   // 071: reservas de restaurante (cupo por horario, vista del día). Apagado
   // por defecto — sin ella, toda esa superficie responde 404. Ej.: RESERVAS=on
   RESERVAS: z.string().optional(),
+  // 072: turnos de consultorio (profesionales, tipos de consulta, vista del
+  // día). Apagado por defecto — sin ella, toda esa superficie responde 404. Ej.: TURNOS=on
+  TURNOS: z.string().optional(),
   // 016: atribucion de anuncios y reporte a la Conversions API de Meta.
   // Apagada por defecto: sin ella no se captura de que anuncio vino una
   // conversacion, no se le reporta nada a Meta y la superficie da 404.

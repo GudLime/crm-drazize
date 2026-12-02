@@ -341,6 +341,8 @@ export const PANTALLAS_MENU = [
   "pipeline",
   "contacts",
   "bookings",
+  // 072 — Turnos del día (bandera TURNOS).
+  "turnos",
   "oportunidades",
   "tareas",
   "results",

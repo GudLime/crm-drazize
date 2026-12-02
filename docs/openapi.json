@@ -149,7 +149,7 @@
     "/api/bot/availability": {
       "get": {
         "summary": "Horarios para ofrecer (con la agenda o las reservas encendidas)",
-        "description": "Los horarios libres, que quedan REGISTRADOS como ofrecidos a esa conversación: después solo se puede reservar uno de ellos. Con las banderas `AGENDA` y `RESERVAS` apagadas responde 404 vacío (sin cuerpo).\n\nCon `RESERVAS` encendida (gana aunque también esté `AGENDA`) los horarios salen del módulo de Reservas, con la misma forma: se calculan para la cantidad de personas de la ficha (clave `personas`), o para 2 si todavía no está.",
+        "description": "Los horarios libres, que quedan REGISTRADOS como ofrecidos a esa conversación: después solo se puede reservar uno de ellos. Con las banderas `AGENDA`, `RESERVAS` y `TURNOS` apagadas responde 404 vacío (sin cuerpo).\n\nCon `RESERVAS` encendida (gana aunque también esté `AGENDA`) los horarios salen del módulo de Reservas, con la misma forma: se calculan para la cantidad de personas de la ficha (clave `personas`), o para 2 si todavía no está.\n\nCon `TURNOS` encendida (gana sobre `RESERVAS` y `AGENDA`) los horarios salen de los turnos del consultorio, con la misma forma: del profesional que pide la ficha (clave `profesional`; sin ella, de todos, uno por instante) y con la duración del tipo de consulta de la ficha (clave `tipo_consulta`; sin ella, el tipo por defecto). Cada `label` termina en «, con <profesional>». Un profesional que no existe o un tipo que no da: 409 `derivar`.",
         "parameters": [
           { "name": "conversationId", "in": "query", "required": true, "schema": { "type": "string" } },
           { "name": "limit", "in": "query", "schema": { "type": "integer" } },
@@ -168,7 +168,7 @@
     "/api/bot/bookings": {
       "post": {
         "summary": "Reservar (con la agenda o las reservas encendidas)",
-        "description": "Solo un horario que se le ofreció a esa conversación.\n\nCon `RESERVAS` encendida reserva una mesa en el módulo de Reservas: la cantidad de personas sale de la ficha (`personas`) y el nombre de `nombre` o, si no está, del contacto; `notes` queda como observación de la reserva. Sin `personas` en la ficha responde 409 `derivar`. En una conversación del Laboratorio responde igual pero no ocupa lugar (`bookingId` empieza con `prueba_`).",
+        "description": "Solo un horario que se le ofreció a esa conversación.\n\nCon `RESERVAS` encendida reserva una mesa en el módulo de Reservas: la cantidad de personas sale de la ficha (`personas`) y el nombre de `nombre` o, si no está, del contacto; `notes` queda como observación de la reserva. Sin `personas` en la ficha responde 409 `derivar`. En una conversación del Laboratorio responde igual pero no ocupa lugar (`bookingId` empieza con `prueba_`).\n\nCon `TURNOS` encendida reserva el turno con el profesional y el tipo que quedaron en la oferta; el nombre sale de `nombre` o, si no está, del contacto, y `notes` queda como nota administrativa. Mover un turno (PATCH) responde 409 `derivar`.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId", "startUtc"], "properties": { "conversationId": { "type": "string" }, "startUtc": { "type": "string", "format": "date-time" }, "notes": { "type": ["string", "null"] } } } } } },
         "responses": {
           "201": { "description": "Reservada", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Cita" } } } },

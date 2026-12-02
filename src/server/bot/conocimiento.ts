@@ -8,6 +8,10 @@ import { textoDeReservasParaAgente } from "@/lib/reservas-agente";
 import { getBranding } from "@/server/branding";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { leerConfiguracion } from "@/server/reservas/servicio";
+import { addDaysISO, dayIsoInTz } from "@/lib/time/slots";
+import { textoDeTurnosParaAgente } from "@/lib/turnos";
+import { turnosEnabled } from "@/server/turnos/flag";
+import { leerConfiguracion as leerConsultorio, listarBloqueos } from "@/server/turnos/servicio";
 
 /** 071 — Los datos del restaurante de Ajustes → Reservas, si el módulo está encendido. */
 async function datosDelRestaurante(organizationId: string): Promise<string> {
@@ -19,6 +23,34 @@ async function datosDelRestaurante(organizationId: string): Promise<string> {
     horarios: config.horarios,
     cierres: config.cierres,
     hoy: enZona(new Date(), config.ajustes.zonaHoraria).fecha,
+  });
+}
+
+/** 072 — Los datos del consultorio de Ajustes → Turnos, si el módulo está encendido. */
+async function datosDelConsultorio(organizationId: string): Promise<string> {
+  if (!turnosEnabled()) return "";
+  const [config, branding] = await Promise.all([leerConsultorio(organizationId), getBranding(organizationId)]);
+  const zona = config.ajustes.zonaHoraria;
+  const ahora = new Date();
+  const hasta = new Date(ahora.getTime() + (config.ajustes.anticipacionDias + 1) * 86_400_000);
+  const bloqueos = await listarBloqueos(organizationId, ahora, hasta);
+  const nombre = new Map(config.profesionales.map((p) => [p.id, p.nombre]));
+  return textoDeTurnosParaAgente({
+    nombre: branding.name,
+    ajustes: config.ajustes,
+    profesionales: config.profesionales,
+    tipos: config.tipos,
+    // Solo los bloqueos de al menos un día entero: los de un rato ya los resuelve la disponibilidad.
+    ausencias: bloqueos
+      .filter((b) => Date.parse(b.hasta) - Date.parse(b.desde) >= 20 * 3_600_000)
+      .map((b) => ({
+        profesional: b.profesionalId ? (nombre.get(b.profesionalId) ?? null) : null,
+        desdeFecha: dayIsoInTz(new Date(b.desde), zona),
+        // El fin es exclusivo: el último día es el anterior al instante de fin.
+        hastaFecha: dayIsoInTz(new Date(Date.parse(b.hasta) - 1), zona),
+        motivo: b.motivo,
+      }))
+      .filter((a) => a.hastaFecha >= a.desdeFecha && a.desdeFecha <= addDaysISO(dayIsoInTz(ahora, zona), config.ajustes.anticipacionDias)),
   });
 }
 
@@ -42,10 +74,11 @@ export async function conocimientoDelAgente(
   kbRenderizado: string,
   opciones: { simular?: string[] } = {}
 ): Promise<Conocimiento> {
-  const [reemplazada, motor, restaurante, plantillas] = await Promise.all([
+  const [reemplazada, motor, restaurante, consultorio, plantillas] = await Promise.all([
     memoriaViejaReemplazada(organizationId, opciones),
     textoDeObjetosParaAgente(organizationId, opciones),
     datosDelRestaurante(organizationId),
+    datosDelConsultorio(organizationId),
     // v7 — Las plantillas marcadas para el agente.
     plantillasDelAgente(organizationId)
       .then(textoPlantillasParaAgente)
@@ -53,7 +86,7 @@ export async function conocimientoDelAgente(
   ]);
   const memoriaVieja = reemplazada ? "" : await memoriaDeEdificios(organizationId);
   return {
-    texto: conMemoria(conMemoria(conMemoria(conMemoria(kbRenderizado, memoriaVieja), motor), restaurante), plantillas),
+    texto: conMemoria(conMemoria(conMemoria(conMemoria(conMemoria(kbRenderizado, memoriaVieja), motor), restaurante), consultorio), plantillas),
     memoriaVieja,
     motor,
   };
