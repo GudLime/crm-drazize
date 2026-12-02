@@ -2,6 +2,7 @@ import { SettingsNav } from "@/components/settings/settings-nav";
 import { soloAdminEnPagina } from "@/server/auth/solo-admin";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { reservasEnabled } from "@/server/reservas/flag";
+import { turnosEnabled } from "@/server/turnos/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
 
@@ -25,6 +26,7 @@ export default async function SettingsLayout({
         <SettingsNav
           agenda={agendaEnabled()}
           reservas={reservasEnabled()}
+          turnos={turnosEnabled()}
           atribucion={atribucionEnabled()}
           instagram={isChannelEnabled("instagram")}
           messenger={isChannelEnabled("messenger")}

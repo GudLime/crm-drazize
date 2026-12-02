@@ -20,6 +20,7 @@ import { useVocabulario } from "@/components/vocabulario";
 export function SettingsNav({
   agenda = false,
   reservas = false,
+  turnos = false,
   atribucion = false,
   instagram = false,
   messenger = false,
@@ -27,6 +28,7 @@ export function SettingsNav({
 }: {
   agenda?: boolean;
   reservas?: boolean;
+  turnos?: boolean;
   atribucion?: boolean;
   instagram?: boolean;
   messenger?: boolean;
@@ -35,7 +37,7 @@ export function SettingsNav({
   const pathname = usePathname();
   // 0059 — Sin tareas (071), no hay plantillas que configurar.
   const tareas = !pantallaOculta(useVocabulario(), "tareas");
-  const sections = settingsSections({ agenda, reservas, atribucion, instagram, messenger, tiktok, tareas });
+  const sections = settingsSections({ agenda, reservas, turnos, atribucion, instagram, messenger, tiktok, tareas });
   return (
     <nav
       aria-label="Ajustes"

@@ -1,5 +1,6 @@
 import {
   Building2,
+  CalendarClock,
   CalendarDays,
   ChartColumn,
   FlaskConical,
@@ -68,12 +69,15 @@ export const SETTINGS_ITEM: NavItem = {
  */
 export function appNavGroups({
   agenda = false,
+  turnos = false,
   role,
   objetos = [],
   vocabulario = VOCABULARIO_POR_DEFECTO,
 }: {
   /** 015 — "Citas" solo existe si esta instancia encendió la agenda. */
   agenda?: boolean;
+  /** 072 — "Turnos" solo si esta instancia da turnos de consultorio. */
+  turnos?: boolean;
   /** #86 — La guía de inicio solo para quien puede configurar. */
   role?: string | null;
   /** 070 — Los objetos personalizados del cliente (Edificio, Tratamiento…). */
@@ -98,13 +102,16 @@ export function appNavGroups({
   // Citas va después de Contactos: es el paso siguiente de un trato, no una
   // sección aparte.
   poner("bookings", { href: "/bookings", label: "Citas", icon: CalendarDays }, agenda);
+  // 072 — Los turnos del día del consultorio: se atienden cada día, van en Trabajo.
+  // «Agenda» y no «Turnos»: un consultorio ya llama «Turnos» a sus oportunidades.
+  poner("turnos", { href: "/turnos", label: "Agenda", icon: CalendarClock }, turnos);
   poner("oportunidades", { href: "/oportunidades", label: v.plural, icon: Tag });
   poner("tareas", { href: "/tareas", label: "Tareas", icon: ListTodo });
   // 019 — Se mide al final: primero se atiende y se organiza.
   poner("results", { href: "/results", label: "Resultados", icon: ChartColumn });
 
   // 071 — Un cliente puede armar Trabajo a su gusto: esas pantallas salen de su grupo de siempre.
-  const ordenTrabajo: PantallaMenu[] = v.menu.trabajo ?? ["inicio", "inbox", "pipeline", "contacts", "bookings"];
+  const ordenTrabajo: PantallaMenu[] = v.menu.trabajo ?? ["inicio", "inbox", "turnos", "pipeline", "contacts", "bookings"];
   const enTrabajo = new Set(ordenTrabajo);
   const de = (lista: PantallaMenu[]) =>
     lista.flatMap((p) => (pantallas[p] ? [pantallas[p]!] : []));
@@ -163,6 +170,7 @@ export type SettingsSection = {
 export function settingsSections({
   agenda = false,
   reservas = false,
+  turnos = false,
   atribucion = false,
   instagram = false,
   messenger = false,
@@ -172,6 +180,8 @@ export function settingsSections({
   agenda?: boolean;
   /** 071 — "Reservas" solo si la instancia toma reservas (bandera RESERVAS). */
   reservas?: boolean;
+  /** 072 — "Turnos" solo si la instancia da turnos de consultorio (bandera TURNOS). */
+  turnos?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
   atribucion?: boolean;
   /** 023 — "Instagram" solo si el canal está encendido con CHANNELS. */
@@ -219,6 +229,7 @@ export function settingsSections({
       { href: "/settings/sectores", label: "Sectores" }
     );
   }
+  if (turnos) negocio.unshift({ href: "/settings/turnos", label: "Turnos" });
   if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
 
   return [

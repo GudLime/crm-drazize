@@ -10,6 +10,8 @@ import { bookingErrorResponse, bookingPayload } from "@/server/agenda/http";
 import { edificioPorNombreOId } from "@/server/agenda/availability";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { reservarDesdeElBot, respuestaDeError } from "@/server/reservas/bot";
+import { turnosEnabled } from "@/server/turnos/flag";
+import { reservarDesdeElBot as reservarTurno, respuestaDeError as errorDeTurnos } from "@/server/turnos/bot";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +30,10 @@ export const dynamic = "force-dynamic";
  * 071 — Con `RESERVAS` encendida (aunque también esté `AGENDA`) reserva en el
  * módulo de Reservas con el mismo contrato (`src/server/reservas/bot.ts`).
  * Mover una reserva no va por acá: 409 `derivar` y la cambia alguien del equipo.
+ *
+ * 072 — Con `TURNOS` encendida (antes que Reservas y la agenda) reserva el turno
+ * con el profesional y el tipo que quedaron en la oferta (`src/server/turnos/bot.ts`).
+ * Mover un turno tampoco va por acá: 409 `derivar`.
  */
 
 const createSchema = z.object({
@@ -49,6 +55,19 @@ export async function POST(req: Request) {
 
   const body = await parseBody(req, createSchema);
   if (!body.ok) return body.response;
+
+  if (turnosEnabled()) {
+    try {
+      const turno = await reservarTurno(gate.organizationId, {
+        conversationId: body.data.conversationId,
+        startUtc: body.data.startUtc,
+        notes: body.data.notes ?? null,
+      });
+      return Response.json(turno, { status: 201 });
+    } catch (err) {
+      return errorDeTurnos(err);
+    }
+  }
 
   if (reservasEnabled()) {
     try {
@@ -88,6 +107,13 @@ export async function PATCH(req: Request) {
   const body = await parseBody(req, rescheduleSchema);
   if (!body.ok) return body.response;
 
+  if (turnosEnabled()) {
+    return Response.json(
+      { error: { code: "derivar", message: "Cambiar un turno lo hace alguien del equipo" }, slots: [] },
+      { status: 409 }
+    );
+  }
+
   if (reservasEnabled()) {
     return Response.json(
       { error: { code: "derivar", message: "Cambiar una reserva lo hace alguien del equipo" }, slots: [] },
@@ -114,7 +140,7 @@ export async function PATCH(req: Request) {
 type Gate = { organizationId: string } | { response: Response };
 
 async function guard(req: Request): Promise<Gate> {
-  if (!agendaEnabled() && !reservasEnabled()) return { response: agendaDisabledResponse() };
+  if (!agendaEnabled() && !reservasEnabled() && !turnosEnabled()) return { response: agendaDisabledResponse() };
   const denied = requireBotKey(req);
   if (denied) return { response: denied };
   const organizationId = await resolveInstanceOrg();

@@ -145,6 +145,7 @@ const RUTA: Record<PantallaMenu, string> = {
   pipeline: "/pipeline",
   contacts: "/contacts",
   bookings: "/bookings",
+  turnos: "/turnos",
   oportunidades: "/oportunidades",
   tareas: "/tareas",
   results: "/results",
@@ -153,7 +154,8 @@ const RUTA: Record<PantallaMenu, string> = {
 /** A dónde se entra al abrir el CRM: Inicio, o sin Inicio la primera pantalla de Trabajo. */
 export function rutaDeEntrada(v: Vocabulario): string {
   if (!pantallaOculta(v, "inicio")) return RUTA.inicio;
-  const primera = (v.menu.trabajo ?? ["inbox"]).find((p) => !pantallaOculta(v, p) && p !== "bookings");
+  // Citas y Turnos dependen de una bandera que este cálculo no ve: no se entra por ahí.
+  const primera = (v.menu.trabajo ?? ["inbox"]).find((p) => !pantallaOculta(v, p) && p !== "bookings" && p !== "turnos");
   return RUTA[primera ?? "inbox"];
 }
 
