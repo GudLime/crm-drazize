@@ -2,6 +2,8 @@ import type { BookingListItem } from "@/server/agenda/queries";
 
 /** 215 — Cómo se ve y cómo se nombra una cita, igual en las cuatro vistas. */
 
+import { tonoDeEdificio, type Tono } from "@/lib/colores-edificio";
+
 export type Booking = BookingListItem;
 
 export const STATUS_LABEL: Record<Booking["status"], string> = {
@@ -28,6 +30,30 @@ export function bookingTitle(b: Booking): string {
  * viene es relleno del acento, como un evento de Google; lo que ya pasó se
  * apaga a su tinta de estado para que la semana se lea de un vistazo.
  */
+/**
+ * v8 — El color del evento es el de su edificio (Editar del edificio), no el
+ * de su estado: el estado se ve al abrirlo. Sin edificio (una reunión en la
+ * oficina), gris. Las canceladas y los bloqueos siguen como estaban.
+ */
+export function colorDelEvento(b: Booking): Tono | null {
+  if (b.status === "cancelada" || b.kind === "block") return null;
+  return tonoDeEdificio(b.edificioId ? b.edificioColor : null);
+}
+
+/** El punto del evento (style), o nada si va con su clase. */
+export function puntoDelEvento(b: Booking): { background: string } | undefined {
+  const t = colorDelEvento(b);
+  if (t) return { background: t.punto };
+  return undefined;
+}
+
+/** La caja del evento en la grilla (style): fondo claro, texto y borde del edificio. */
+export function cajaDelEvento(b: Booking): { background: string; color: string; borderColor: string; borderLeftColor: string } | Record<string, never> {
+  const t = colorDelEvento(b);
+  if (!t) return {};
+  return { background: t.fondo, color: t.texto, borderColor: t.fondo, borderLeftColor: t.punto };
+}
+
 export function bookingTone(b: Booking): { box: string; dot: string } {
   if (b.status === "cancelada") {
     return {
@@ -38,13 +64,8 @@ export function bookingTone(b: Booking): { box: string; dot: string } {
   if (b.kind === "block") {
     return { box: "booking-hatch border-border-strong text-text-2", dot: "bg-text-3" };
   }
-  if (b.status === "realizada") {
-    return { box: "border-success-soft bg-success-tint text-success-text", dot: "bg-success" };
-  }
-  if (b.status === "no_show") {
-    return { box: "border-warning-soft bg-warning-tint text-warning-text", dot: "bg-warning" };
-  }
-  return { box: "border-transparent bg-brand text-brand-fg", dot: "bg-brand" };
+  // v8 — El color sale del edificio (`colorDelEvento`, como style): acá solo el borde.
+  return { box: "border-l-[3px]", dot: "" };
 }
 
 /**

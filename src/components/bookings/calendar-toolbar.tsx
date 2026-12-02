@@ -50,7 +50,8 @@ export function CalendarToolbar({
   onJump: (day: string) => void;
   onView: (view: CalendarView) => void;
   onListRange: (from: string, to: string) => void;
-  onBlock: () => void;
+  /** v8 — Sin esto no hay botón: dentro de Tareas, «Bloquear» vive junto a «Nueva tarea». */
+  onBlock?: () => void;
 }) {
   const picker = useRef<HTMLInputElement>(null);
 
@@ -150,10 +151,13 @@ export function CalendarToolbar({
             </button>
           ))}
         </div>
-        <Button size="sm" onClick={onBlock} aria-label="Bloquear horario">
-          <Plus className="h-4 w-4" />
-          <span className="hidden sm:inline">Bloquear horario</span>
-        </Button>
+        {onBlock && (
+          // v8 — Bloquear es accesorio: botón secundario.
+          <Button size="sm" variant="outline" onClick={onBlock} aria-label="Bloquear horario">
+            <Plus className="h-4 w-4" />
+            <span className="hidden sm:inline">Bloquear horario</span>
+          </Button>
+        )}
       </div>
     </header>
   );

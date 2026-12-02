@@ -166,13 +166,24 @@ export async function createSessionBooking(input: {
     }
   }
 
+  // v8 — Una cita que una persona carga en el pasado ya ocurrió: nace en
+  // «Vino» (realizada), sin revisar horarios ni hablar con el conector.
+  const ahoraMs = (input.now ?? new Date()).getTime();
+  const enElPasado = input.source === "manual" && Date.parse(input.startUtc) < ahoraMs;
+
   // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA. 0069 — Con
   // citas en paralelo, lo que carga una persona solo respeta horario y bloqueos.
   // v6 — Una visita a un edificio con horario propio se mide con ese horario.
   const edificio = input.modo !== "reunion" && input.edificioId ? await horarioDeEdificio(input.organizationId, input.edificioId) : null;
   const ajustes = edificio?.horario ? { ...settings, weeklyHours: edificio.horario } : settings;
   const soloBloqueos = input.source === "manual" && settings.citasEnParalelo === true;
-  let slot = await findSlot(input.organizationId, input.startUtc, { now: input.now, settings: ajustes, soloBloqueos });
+  let slot: AvailableSlot | null = enElPasado
+    ? {
+        startUtc: new Date(Date.parse(input.startUtc)).toISOString(),
+        endUtc: new Date(Date.parse(input.startUtc) + settings.slotMinutes * 60_000).toISOString(),
+        label: labelInTz(new Date(Date.parse(input.startUtc)).toISOString(), settings.timezone),
+      }
+    : await findSlot(input.organizationId, input.startUtc, { now: input.now, settings: ajustes, soloBloqueos });
   if (!slot && input.source === "manual") {
     // ¿Está libre y solo cae fuera del horario? Una persona puede confirmarla igual.
     const libre = await huecoLibre(input.organizationId, input.startUtc, ajustes, { soloBloqueos });
@@ -224,7 +235,8 @@ export async function createSessionBooking(input: {
         durationMinutes: settings.slotMinutes,
         // Copia histórica: si el negocio cambia de conector, esta cita conserva
         // el que le tocó y sigue hablando con él al moverse o cancelarse.
-        connector: settings.connector,
+        connector: enElPasado ? null : settings.connector,
+        ...(enElPasado ? { status: "realizada" as const } : {}),
         isTest,
         notes: input.notes ?? null,
         ubicacion: input.ubicacion?.trim() || null,
@@ -263,7 +275,7 @@ export async function createSessionBooking(input: {
   }
 
   // Efectos secundarios: ninguno puede revertir la cita.
-  const delivered = await deliverMeeting(booking, settings, contactName);
+  const delivered = enElPasado ? booking : await deliverMeeting(booking, settings, contactName);
   await advanceLeadStage(
     input.organizationId,
     contactId,

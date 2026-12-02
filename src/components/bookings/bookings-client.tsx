@@ -49,6 +49,10 @@ export type CalendarioEmbebido = {
   onSelectTarea: (t: TareaCal) => void;
   renderIconoTarea?: (tipo: string) => React.ReactNode;
   conCitas: boolean;
+  /** v8 — Clic en un hueco: nueva tarea en ese día y hora (no un bloqueo). */
+  onNuevaTarea?: (day: string, time: string) => void;
+  /** v8 — Cada vez que cambia, se abre «Bloquear horario» (el botón vive en Tareas). */
+  pedidoDeBloqueo?: number;
 };
 
 /**
@@ -307,6 +311,16 @@ export function BookingsClient({
     setView("dia");
   }
 
+  // v8 — «Bloquear horario» desde el botón de Tareas.
+  const pedidoDeBloqueo = embebido?.pedidoDeBloqueo ?? 0;
+  const ultimoPedido = useRef(pedidoDeBloqueo);
+  useEffect(() => {
+    if (pedidoDeBloqueo === ultimoPedido.current) return;
+    ultimoPedido.current = pedidoDeBloqueo;
+    openBlock();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- solo cuando llega un pedido nuevo
+  }, [pedidoDeBloqueo]);
+
   /** Bloquear: en el hueco tocado o, desde la barra, en la próxima media hora. */
   function openBlock(day?: string, time?: string) {
     setSelectedId(null);
@@ -371,7 +385,7 @@ export function BookingsClient({
         onJump={setAnchor}
         onView={changeView}
         onListRange={changeListRange}
-        onBlock={() => openBlock()}
+        onBlock={embebido ? undefined : () => openBlock()}
       />
 
       {/* En escritorio ancho el panel de la cita EMPUJA el calendario en vez
@@ -435,7 +449,9 @@ export function BookingsClient({
                 selectedId={selectedId}
                 ready={ready}
                 onSelect={select}
-                onEmptySlot={(day, time) => openBlock(day, time)}
+                onEmptySlot={(day, time) =>
+                  embebido?.onNuevaTarea ? embebido.onNuevaTarea(day, time) : openBlock(day, time)
+                }
                 onOpenDay={openDay}
                 tareas={embebido?.tareas}
                 onSelectTarea={embebido?.onSelectTarea}
@@ -590,10 +606,10 @@ function StatusBar({
 
 /** Qué significa cada color: sin esto, el ámbar de «no asistió» es adivinanza. */
 function Legend() {
+  // v8 — El color de cada evento es el de su edificio; el estado se ve al abrirlo.
   const items = [
-    { label: "Agendada", dot: "rounded-full bg-brand" },
-    { label: "Realizada", dot: "rounded-full bg-success" },
-    { label: "No asistió", dot: "rounded-full bg-warning" },
+    { label: "Color del edificio", dot: "rounded-full", style: { background: "conic-gradient(#7c3aed, #ea580c, #0284c7, #7c3aed)" } },
+    { label: "Sin edificio", dot: "rounded-full bg-text-4" },
     // El rayado no se lee en un punto de 10 px: un cuadrito con borde sí.
     { label: "Bloqueo", dot: "booking-hatch rounded-[3px] border border-text-3" },
   ];
@@ -601,7 +617,7 @@ function Legend() {
     <span className="hidden items-center gap-3 lg:flex">
       {items.map((i) => (
         <span key={i.label} className="flex items-center gap-1.5">
-          <span aria-hidden className={cn("h-2.5 w-2.5", i.dot)} />
+          <span aria-hidden className={cn("h-2.5 w-2.5", i.dot)} style={"style" in i ? i.style : undefined} />
           {i.label}
         </span>
       ))}

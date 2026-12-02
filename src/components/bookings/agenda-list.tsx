@@ -5,7 +5,7 @@ import { AlertTriangle, CalendarDays, Sparkles, Video } from "lucide-react";
 import { bookingSegments, hhmm, longDayLabel, spanLabel, type DateRange } from "@/lib/time/calendar";
 import { cn } from "@/lib/utils";
 import { EmptyState } from "@/components/ui/empty-state";
-import { STATUS_LABEL, bookingTitle, bookingTone, hasDeliveryIssue, type Booking } from "./booking-look";
+import { STATUS_LABEL, bookingTitle, bookingTone, puntoDelEvento, hasDeliveryIssue, type Booking } from "./booking-look";
 import type { TareaCal } from "./time-grid";
 
 /**
@@ -109,7 +109,11 @@ export function AgendaList({
                   <span className="w-[6.5rem] shrink-0 font-mono text-[12px] text-text-2">
                     {hhmm(startMin)} – {hhmm(endMin)}
                   </span>
-                  <span aria-hidden className={cn("h-2.5 w-2.5 shrink-0 rounded-full", bookingTone(b).dot)} />
+                  <span
+                    aria-hidden
+                    className={cn("h-2.5 w-2.5 shrink-0 rounded-full", bookingTone(b).dot)}
+                    style={puntoDelEvento(b)}
+                  />
                   <span className="min-w-0 flex-1">
                     <span
                       className={cn(

@@ -14,6 +14,7 @@ import {
   Users,
   X,
   ClipboardList,
+  Lock,
   Sparkles,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -314,6 +315,8 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
     })();
   }, []);
 
+  const [pedidoDeBloqueo, setPedidoDeBloqueo] = useState(0);
+
   function abrirNueva(fecha: string | null = null) {
     setEditando(null);
     setSoloLectura(false);
@@ -508,6 +511,13 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
               window.history.replaceState(null, "", u.toString());
             }}
           />
+          {forma === "calendario" && calendario?.agenda && (
+            // v8 — Bloquear es accesorio: al lado de «Nueva tarea», más chico.
+            <Button size="sm" variant="ghost" onClick={() => setPedidoDeBloqueo((n) => n + 1)}>
+              <Lock className="h-3.5 w-3.5" strokeWidth={1.8} />
+              Bloquear horario
+            </Button>
+          )}
           <Button size="sm" onClick={() => abrirNueva()}>
             <Plus className="h-4 w-4" strokeWidth={1.8} />
             Nueva tarea
@@ -768,6 +778,9 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
                 if (t) abrir(t);
               },
               renderIconoTarea: (tipo) => <IconoTipo tipo={tipo} />,
+              // v8 — El calendario es una vista de las tareas: el hueco abre una nueva.
+              onNuevaTarea: (day, time) => abrirNueva(`${day}T${time}`),
+              pedidoDeBloqueo,
             }}
           />
         </div>
