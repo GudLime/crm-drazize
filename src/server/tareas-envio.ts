@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { SendError, sendText } from "@/server/inbox/send";
 import { replyWindow } from "@/server/inbox/window";
+import { sendTemplate, TemplateError } from "@/server/whatsapp/templates";
 
 /**
  * v3 — Un WhatsApp de una tarea sale por la conversación del contacto, con
@@ -59,17 +60,32 @@ export async function enviarTarea(organizationId: string, id: string, now: Date 
     .limit(1);
   if (!tarea) return { enviado: false, aviso: "Esa tarea no existe" };
   if (tarea.tipo !== "mensaje") return { enviado: false, aviso: "Solo un WhatsApp se manda desde la tarea" };
+  // v9 — Con plantilla sale aunque la ventana esté cerrada; con texto, no.
+  const plantilla = tarea.waPlantilla;
   const texto = tarea.mensaje?.trim();
-  if (!texto) return dejarAviso(organizationId, id, "Escribí el mensaje antes de mandarlo");
+  if (!plantilla && !texto) return dejarAviso(organizationId, id, "Escribí el mensaje antes de mandarlo");
   const contactId = await contactoDeTarea(tarea);
   const conv = await conversacionDe(organizationId, contactId, tarea.conversationId);
   if (!conv) return dejarAviso(organizationId, id, "El contacto todavía no tiene una conversación de WhatsApp");
-  if (!replyWindow(conv.channel, conv.lastInboundAt, now).operatorOpen) return dejarAviso(organizationId, id, AVISO_VENTANA);
+  if (!plantilla && !replyWindow(conv.channel, conv.lastInboundAt, now).operatorOpen) {
+    return dejarAviso(organizationId, id, AVISO_VENTANA);
+  }
   try {
-    await sendText({ conversationId: conv.id, organizationId, text: texto });
+    if (plantilla) {
+      await sendTemplate({
+        organizationId,
+        conversationId: conv.id,
+        templateId: plantilla.templateId,
+        variables: plantilla.variables,
+      });
+    } else {
+      await sendText({ conversationId: conv.id, organizationId, text: texto! });
+    }
   } catch (err) {
     const aviso =
-      err instanceof SendError
+      err instanceof TemplateError
+        ? err.message
+        : err instanceof SendError
         ? err.code === "window_closed"
           ? AVISO_VENTANA
           : err.code === "sandbox_violation"

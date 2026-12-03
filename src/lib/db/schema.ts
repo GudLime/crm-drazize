@@ -795,6 +795,8 @@ export const template = pgTable(
       .default("draft"),
     rejectionReason: text("rejection_reason"),
     waTemplateId: text("wa_template_id"),
+    /** 0077 — v9: el dato del CRM de cada variable ({{1}}, {{2}}…), en orden. */
+    mapeo: jsonb("mapeo").$type<string[]>().notNull().default([]),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

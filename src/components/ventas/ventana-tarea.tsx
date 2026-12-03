@@ -23,6 +23,10 @@ import { PildoraEdificio } from "./pildora-edificio";
 import { ResultadoLlamada } from "./resultado-llamada";
 import { ExtraCitaVisita } from "@/components/extensiones/cita-visita";
 import { aLocal, mensajeDe } from "./ui";
+import { useDatosPlantilla } from "@/components/inbox/template-sender";
+import { countVariables, renderBody } from "@/lib/templates";
+import { etiquetaEntrada, valoresDeMapeo } from "@/lib/plantilla-mapeo";
+import type { TemplateDto } from "@/lib/types";
 
 /**
  * v2, punto 2 — La ventana de detalle de una tarea o de una cita. Una sola,
@@ -77,6 +81,29 @@ function textoRestante(ms: number): string {
 
 type Ventana24 = { abierta: boolean; restanteMs: number } | null;
 
+/** v9 — El estado como píldora de color (estilo Notion). */
+const PILDORA = "h-7 w-auto rounded-full border-transparent px-2.5 text-[12.5px] font-medium shadow-none";
+const COLOR_AMARILLO = "bg-warning-tint text-warning-text";
+const COLOR_VERDE = "bg-success-tint text-success-text";
+const COLOR_ROJO = "bg-danger-tint text-danger-text";
+const COLOR_GRIS = "bg-subtle text-text-2";
+
+export function colorEstadoTarea(estado: string, aviso?: string | null): string {
+  if (estado === "realizar") return aviso ? COLOR_ROJO : COLOR_AMARILLO;
+  if (estado === "programado") return COLOR_VERDE;
+  if (estado === "no_responde") return COLOR_ROJO;
+  return COLOR_GRIS;
+}
+
+function colorEstadoCita(estado: string): string {
+  if (estado === "sin_confirmar") return COLOR_AMARILLO;
+  if (estado === "confirmada") return COLOR_VERDE;
+  if (estado === "no_show") return COLOR_ROJO;
+  return COLOR_GRIS;
+}
+
+type Forma = "texto" | "plantilla";
+
 export function VentanaTarea({
   tareaId,
   onCerrar,
@@ -99,6 +126,14 @@ export function VentanaTarea({
   const [error, setError] = useState<string | null>(null);
   const [nota, setNota] = useState<string | null>(null);
   const [ocupado, setOcupado] = useState(false);
+  // v9 — Un WhatsApp va como texto (ventana abierta) o como plantilla.
+  const [forma, setForma] = useState<Forma>("texto");
+  const [plantillas, setPlantillas] = useState<TemplateDto[]>([]);
+  const [plantillaId, setPlantillaId] = useState("");
+  const [variables, setVariables] = useState<string[]>([]);
+  const [confirmando, setConfirmando] = useState(false);
+  /** Cuándo se leyó la ventana de 24 h (su «restante» cuenta desde ahí). */
+  const [cargadoEn, setCargadoEn] = useState(0);
 
   const cargar = useCallback(async () => {
     const res = await fetch(`/api/tareas/${tareaId}`).catch(() => null);
@@ -110,9 +145,16 @@ export function VentanaTarea({
     setTarea(d.tarea);
     setContacto(d.contacto);
     setVentana24(d.ventana ?? null);
+    setCargadoEn(Date.now());
     setComentarios(d.tarea.comentarios ?? "");
     setMensaje(d.tarea.mensaje ?? "");
     setAsunto(d.tarea.asunto ?? "");
+    if (d.tarea.tipo === "mensaje") {
+      const wa = d.tarea.waPlantilla ?? null;
+      setForma(wa || (d.ventana && !d.ventana.abierta) ? "plantilla" : "texto");
+      setPlantillaId(wa?.templateId ?? "");
+      setVariables(wa?.variables ?? []);
+    }
   }, [tareaId]);
 
   useEffect(() => {
@@ -124,7 +166,22 @@ export function VentanaTarea({
       setEquipo(d.equipo);
       setAdmin(d.admin === true);
     })();
+    void fetch("/api/templates")
+      .then((r) => (r.ok ? (r.json() as Promise<{ templates: TemplateDto[] }>) : { templates: [] }))
+      .then((d) => setPlantillas((d.templates ?? []).filter((t) => t.status === "approved")))
+      .catch(() => undefined);
   }, [cargar]);
+
+  const datosPlantilla = useDatosPlantilla(tarea?.contactId);
+  const plantilla = plantillas.find((t) => t.id === plantillaId) ?? null;
+  const cantidadVariables = plantilla ? countVariables(plantilla.body) : 0;
+  const valores = Array.from({ length: cantidadVariables }, (_, i) => variables[i] ?? "");
+
+  function elegirPlantilla(id: string) {
+    setPlantillaId(id);
+    const t = plantillas.find((x) => x.id === id);
+    setVariables(t ? valoresDeMapeo(t.mapeo, countVariables(t.body), datosPlantilla) : []);
+  }
 
   type Cambios = Partial<{
     estado: string;
@@ -133,6 +190,7 @@ export function VentanaTarea({
     responsableId: string | null;
     mensaje: string | null;
     asunto: string | null;
+    waPlantilla: { templateId: string; variables: string[] } | null;
   }>;
 
   /** PATCH con el cuerpo entero (lo pide la API) y los cambios encima. */
@@ -181,6 +239,10 @@ export function VentanaTarea({
     if ((tarea.comentarios ?? "") !== comentarios) c.comentarios = comentarios || null;
     if ((tarea.mensaje ?? "") !== mensaje) c.mensaje = mensaje || null;
     if ((tarea.asunto ?? "") !== asunto) c.asunto = asunto || null;
+    if (tarea.tipo === "mensaje") {
+      const wa = forma === "plantilla" && plantillaId ? { templateId: plantillaId, variables: valores } : null;
+      if (JSON.stringify(wa) !== JSON.stringify(tarea.waPlantilla ?? null)) c.waPlantilla = wa;
+    }
     return c;
   }
 
@@ -218,9 +280,24 @@ export function VentanaTarea({
       setError("Para programarlo elegí en «Fecha» un día y una hora que todavía no pasaron");
       return;
     }
-    if (tarea.tipo === "mensaje" && !mensaje.trim()) {
-      setError("Escribí el mensaje antes de programarlo");
-      return;
+    if (tarea.tipo === "mensaje") {
+      const problema = problemaDelMensaje();
+      if (problema) {
+        setError(problema);
+        return;
+      }
+      // v9 — El texto solo sale con la ventana abierta: hasta que cierra.
+      if (forma === "texto" && ventana24) {
+        const cierre = cargadoEn + ventana24.restanteMs;
+        if (!ventana24.abierta || Date.parse(tarea.fecha!) > cierre) {
+          setError(
+            ventana24.abierta
+              ? `Un texto solo sale con la ventana abierta: programalo antes de ${textoDeFecha(aLocal(new Date(cierre).toISOString()))}, o usá una plantilla`
+              : "La ventana está cerrada: para programarlo usá una plantilla"
+          );
+          return;
+        }
+      }
     }
     if (await guardar({ ...pendientesDeTexto(), estado: "programado" })) {
       avisar(`Programado para ${textoDeFecha(aLocal(tarea.fecha!))}`);
@@ -228,11 +305,34 @@ export function VentanaTarea({
     }
   }
 
-  /** WhatsApp: «Enviar ahora». */
+  /** v9 — Lo que falta para que el WhatsApp pueda salir, o null. */
+  function problemaDelMensaje(): string | null {
+    if (forma === "plantilla") {
+      if (!plantilla) return "Elegí la plantilla";
+      const falta = valores.findIndex((v) => !v.trim());
+      if (falta !== -1) return `Completá el valor de {{${falta + 1}}}`;
+      return null;
+    }
+    return mensaje.trim() ? null : "Escribí el mensaje antes de mandarlo";
+  }
+
+  /** WhatsApp: «Enviar ahora» (v9: pide confirmación antes). */
+  function pedirEnvio() {
+    const problema = problemaDelMensaje();
+    if (problema) {
+      setError(problema);
+      return;
+    }
+    setError(null);
+    setConfirmando(true);
+  }
+
   async function enviarAhora() {
     if (!tarea) return;
-    if (!mensaje.trim()) {
-      setError("Escribí el mensaje antes de mandarlo");
+    setConfirmando(false);
+    const problema = problemaDelMensaje();
+    if (problema) {
+      setError(problema);
       return;
     }
     const c = pendientesDeTexto();
@@ -274,6 +374,8 @@ export function VentanaTarea({
     ? estados
     : [...estados, { value: tarea.estado, label: etiquetaDeEstado(tarea.tipo, tarea.estado) }];
   const boton = "inline-flex h-8 items-center gap-1.5 rounded-md px-3 text-[13px] font-semibold";
+  const textoBloqueado = tarea.tipo === "mensaje" && ventana24 !== null && !ventana24.abierta;
+  const plantillaBloqueada = tarea.tipo === "mensaje" && ventana24 !== null && ventana24.abierta;
 
   return (
     <Ventana
@@ -297,23 +399,6 @@ export function VentanaTarea({
       )}
 
       <div>
-        <Fila etiqueta="Estado">
-          <Select
-            value={tarea.estado}
-            disabled={soloLectura || ocupado}
-            onValueChange={(estado) => {
-              if (estado === "programado") void programar();
-              else void guardar({ estado });
-            }}
-            className="h-8 w-auto rounded-full"
-          >
-            {opcionesEstado.map((e) => (
-              <option key={e.value} value={e.value}>
-                {e.label}
-              </option>
-            ))}
-          </Select>
-        </Fila>
         <Fila etiqueta="Fecha">
           <CampoFecha enLinea valor={fecha} disabled={soloLectura || ocupado} onCambio={(f) => void guardar({ fecha: f })} />
         </Fila>
@@ -380,6 +465,23 @@ export function VentanaTarea({
             <span className="text-text-2">{contacto?.email ?? `${tarea.contactoNombre ?? "El contacto"} no tiene correo cargado`}</span>
           </Fila>
         )}
+        <Fila etiqueta="Estado">
+          <Select
+            value={tarea.estado}
+            disabled={soloLectura || ocupado}
+            onValueChange={(estado) => {
+              if (estado === "programado") void programar();
+              else void guardar({ estado });
+            }}
+            className={cn(PILDORA, colorEstadoTarea(tarea.estado, tarea.aviso))}
+          >
+            {opcionesEstado.map((e) => (
+              <option key={e.value} value={e.value}>
+                {e.label}
+              </option>
+            ))}
+          </Select>
+        </Fila>
       </div>
 
       {ia && tarea.comentarios && (
@@ -402,7 +504,91 @@ export function VentanaTarea({
         </label>
       )}
 
-      {esEnvio && (
+      {tarea.tipo === "mensaje" && (
+        <div role="tablist" aria-label="Cómo sale el WhatsApp" className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-subtle p-1">
+          {(
+            [
+              ["texto", "Texto", textoBloqueado ? "ventana cerrada" : "ventana abierta"],
+              ["plantilla", "Plantilla", plantillaBloqueada ? "no hace falta" : "aprobada por Meta"],
+            ] as const
+          ).map(([f, nombre, detalle]) => (
+            <button
+              key={f}
+              type="button"
+              role="tab"
+              aria-selected={forma === f}
+              disabled={soloLectura || cerrada || (f === "texto" ? textoBloqueado : plantillaBloqueada)}
+              onClick={() => {
+                setForma(f);
+                setError(null);
+              }}
+              className={cn(
+                "rounded-md px-2 py-1.5 text-[12.5px] transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+                forma === f ? "bg-card font-semibold shadow-sm" : "text-text-2 hover:text-foreground"
+              )}
+            >
+              {nombre} <span className="font-normal text-text-3">· {detalle}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      {tarea.tipo === "mensaje" && forma === "plantilla" && (
+        <div className="mt-3 space-y-2">
+          {plantillas.length === 0 ? (
+            <p className="text-[12.5px] text-text-3">
+              No hay plantillas aprobadas. Creálas en{" "}
+              <Link href="/settings/templates" className="text-brand-text hover:underline">
+                Configuración → Plantillas
+              </Link>
+              .
+            </p>
+          ) : (
+            <Select
+              value={plantillaId}
+              placeholder="Elegí la plantilla…"
+              disabled={soloLectura || cerrada}
+              onValueChange={elegirPlantilla}
+              aria-label="Plantilla"
+              className="w-full"
+            >
+              {plantillas.map((t) => (
+                <option key={t.id} value={t.id}>
+                  {t.name}
+                </option>
+              ))}
+            </Select>
+          )}
+          {plantilla &&
+            valores.map((v, i) => (
+              <label key={i} className="block">
+                <span className="mb-1 block text-[12px] text-text-3">
+                  {`{{${i + 1}}}`}
+                  {plantilla.mapeo[i] ? ` · ${etiquetaEntrada(plantilla.mapeo[i])}` : ""}
+                </span>
+                <Input
+                  value={v}
+                  disabled={soloLectura || cerrada}
+                  maxLength={1000}
+                  onChange={(e) =>
+                    setVariables(() => {
+                      const sig = [...valores];
+                      sig[i] = e.target.value;
+                      return sig;
+                    })
+                  }
+                />
+              </label>
+            ))}
+          {plantilla && (
+            <p className="whitespace-pre-wrap rounded-md bg-subtle p-2.5 text-[12.5px] text-text-2">
+              {renderBody(plantilla.body, valores.map((v, i) => v || `{{${i + 1}}}`))}
+            </p>
+          )}
+        </div>
+      )}
+
+      {esEnvio && (tarea.tipo !== "mensaje" || forma === "texto") && (
         <label className="mt-3 block">
           <span className="mb-1 block text-[12px] text-text-3">Mensaje</span>
           <Textarea
@@ -419,7 +605,9 @@ export function VentanaTarea({
       {tarea.tipo === "mensaje" && ventana24 && !cerrada && (
         <p className={cn("mt-2 text-[12px]", ventana24.abierta ? "text-text-3" : "text-warning-text")}>
           Ventana de 24 h:{" "}
-          {ventana24.abierta ? `abierta · cierra en ${textoRestante(ventana24.restanteMs)}` : "cerrada (hace falta una plantilla)"}
+          {ventana24.abierta
+            ? `abierta · cierra en ${textoRestante(ventana24.restanteMs)}${forma === "texto" ? " (un texto se puede programar hasta entonces)" : ""}`
+            : "cerrada: solo sale una plantilla"}
         </p>
       )}
       {tarea.estado === "programado" && fecha && (
@@ -464,6 +652,19 @@ export function VentanaTarea({
           {error}
         </p>
       )}
+      {confirmando && (
+        <div role="alertdialog" aria-label="Confirmar el envío" className="mt-3 flex flex-wrap items-center gap-2 rounded-lg border border-border-strong bg-card px-3 py-2 text-[13px]">
+          <span className="mr-auto">
+            ¿Mandar {forma === "plantilla" ? "la plantilla" : "el mensaje"} ahora a {tarea.contactoNombre ?? "el contacto"}?
+          </span>
+          <Button size="sm" variant="ghost" disabled={ocupado} onClick={() => setConfirmando(false)}>
+            Cancelar
+          </Button>
+          <Button size="sm" disabled={ocupado} onClick={() => void enviarAhora()}>
+            <Send className="size-3.5" /> Sí, enviar
+          </Button>
+        </div>
+      )}
 
       <div className="mt-4 flex flex-wrap items-center gap-2 border-t pt-3">
         {!soloLectura && (
@@ -486,7 +687,7 @@ export function VentanaTarea({
               <Clock className="size-3.5" /> Programar
             </Button>
             {tarea.tipo === "mensaje" ? (
-              <Button size="sm" disabled={ocupado} onClick={() => void enviarAhora()}>
+              <Button size="sm" disabled={ocupado || confirmando} onClick={pedirEnvio}>
                 <Send className="size-3.5" /> Enviar ahora
               </Button>
             ) : (
@@ -729,7 +930,7 @@ export function VentanaCita({
           value={estado}
           disabled={!activa || bloqueada}
           onValueChange={(v) => void cambiarEstado(v)}
-          className={cn("h-8 w-auto rounded-full", estado === "cancelada" && "text-text-3")}
+          className={cn(PILDORA, colorEstadoCita(estado))}
         >
           {opciones.map((o) => (
             <option key={o.value} value={o.value}>

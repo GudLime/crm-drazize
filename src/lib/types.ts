@@ -122,6 +122,8 @@ export type TemplateDto = {
   body: string;
   status: "draft" | "pending" | "approved" | "rejected";
   rejectionReason: string | null;
+  /** v9 — Qué dato del CRM va en cada variable (ver lib/plantilla-mapeo). */
+  mapeo: string[];
 };
 
 export type StageDto = {

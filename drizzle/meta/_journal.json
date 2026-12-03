@@ -533,6 +533,20 @@
       "when": 1795594000000,
       "tag": "0075_turnos",
       "breakpoints": true
+    },
+    {
+      "idx": 76,
+      "version": "7",
+      "when": 1795604800000,
+      "tag": "0076_automatizaciones",
+      "breakpoints": true
+    },
+    {
+      "idx": 77,
+      "version": "7",
+      "when": 1795615600000,
+      "tag": "0077_plantillas_wa_y_citas",
+      "breakpoints": true
     }
   ]
 }
