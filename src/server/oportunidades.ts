@@ -449,8 +449,31 @@ export async function cambiarTiposContacto(input: {
     .update(schema.contact)
     .set({ tiposContacto: despues, updatedAt: new Date() })
     .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)));
+  // v10 — Pasar a «De la empresa» borra del todo sus oportunidades (con sus
+  // tareas): ya no es un cliente. La pantalla lo advierte antes.
+  if (fuente === "persona" && despues.includes("propio") && !antes.includes("propio")) {
+    await borrarOportunidadesDelContacto(organizationId, contactId);
+  }
   await avisarConversaciones(organizationId, contactId);
   return { changed: true, tipos: despues };
+}
+
+/** v10 — Las oportunidades de un contacto, borradas con sus tareas. */
+export async function borrarOportunidadesDelContacto(organizationId: string, contactId: string): Promise<number> {
+  const db = getDb();
+  const ops = await db
+    .select({ id: schema.oportunidad.id })
+    .from(schema.oportunidad)
+    .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.contactId, contactId)));
+  if (ops.length === 0) return 0;
+  const ids = ops.map((o) => o.id);
+  await db
+    .delete(schema.tareaVenta)
+    .where(scoped(schema.tareaVenta.organizationId, organizationId, inArray(schema.tareaVenta.oportunidadId, ids)));
+  await db
+    .delete(schema.oportunidad)
+    .where(scoped(schema.oportunidad.organizationId, organizationId, inArray(schema.oportunidad.id, ids)));
+  return ids.length;
 }
 
 /**

@@ -714,12 +714,13 @@ export function AsignacionesClient() {
         <div
           key={aviso.id}
           role="status"
-          className="fixed bottom-5 left-1/2 z-50 flex -translate-x-1/2 items-center gap-3 rounded-lg bg-[#0f172a] px-4 py-2.5 text-[13px] text-white shadow-lg"
+          // v10 — El formato global de avisos: arriba, centrado, baja y se va.
+          className="fixed left-1/2 top-3 z-[70] flex -translate-x-1/2 items-center gap-3 rounded-full border border-success-soft bg-success-tint px-4 py-2 text-sm font-medium text-success-text shadow-lg animate-in fade-in slide-in-from-top-4 duration-300"
         >
           <span>{aviso.texto}</span>
           {pila.current.length > 0 && (
             <button type="button" onClick={() => void deshacer()} className="inline-flex items-center gap-1.5 font-semibold hover:underline">
-              Deshacer <Kbd oscuro>Z</Kbd>
+              Deshacer <Kbd>Z</Kbd>
             </button>
           )}
         </div>

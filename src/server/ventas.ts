@@ -250,6 +250,8 @@ export type OportunidadDto = {
   responsableId: string | null;
   /** 0051 — La lleva el agente de IA. */
   responsableIa: boolean;
+  /** 0078 — v10: los responsables secundarios (supervisan). */
+  secundarioIds: string[];
   valorCents: number | null;
   moneda: string | null;
   /** 068 — Todos los edificios de interés (el `edificioId` de arriba es el principal). */
@@ -750,6 +752,7 @@ function aOportunidad(
     motivoCierre: fila.motivoCierre,
     responsableId: fila.responsableUserId ?? null,
     responsableIa: fila.responsableIa ?? false,
+    secundarioIds: [],
     valorCents: fila.valorCents,
     moneda: fila.moneda,
     edificios: interes.edificios,
@@ -764,6 +767,21 @@ function aOportunidad(
     primerContactoAt: fila.primerContactoAt?.toISOString() ?? null,
     createdAt: fila.createdAt.toISOString(),
   };
+}
+
+/** 0078 — v10: los responsables secundarios por oportunidad. */
+async function secundariosDeOportunidades(organizationId: string, ids: readonly string[]): Promise<Map<string, string[]>> {
+  if (!ids.length) return new Map();
+  const filas = await getDb()
+    .select({ oportunidadId: schema.oportunidadSecundario.oportunidadId, userId: schema.oportunidadSecundario.userId })
+    .from(schema.oportunidadSecundario)
+    .where(
+      scoped(schema.oportunidadSecundario.organizationId, organizationId, inArray(schema.oportunidadSecundario.oportunidadId, [...ids]))
+    )
+    .orderBy(asc(schema.oportunidadSecundario.at));
+  const out = new Map<string, string[]>();
+  for (const f of filas) out.set(f.oportunidadId, [...(out.get(f.oportunidadId) ?? []), f.userId]);
+  return out;
 }
 
 /** War — Formularios recibidos por oportunidad. */
@@ -819,11 +837,12 @@ export async function listarOportunidades(
     // War: lo que tuvo movimiento del interesado (formulario o WhatsApp) arriba.
     .orderBy(desc(schema.oportunidad.ultimaInteraccion), desc(schema.oportunidad.updatedAt));
   const ids = filas.map((f) => f.op.id);
-  const [intereses, formularios, ajustes, voc] = await Promise.all([
+  const [intereses, formularios, ajustes, voc, secundarios] = await Promise.all([
     interesDeOportunidades(organizationId, ids),
     formulariosDeOportunidades(organizationId, ids),
     leerAjustesVentas(organizationId),
     vocabulario(),
+    secundariosDeOportunidades(organizationId, ids),
   ]);
   return filas.map((f) => ({
     ...aOportunidad(
@@ -838,6 +857,7 @@ export async function listarOportunidades(
       ajustes,
       voc.cierrePorSinRespuesta
     ),
+    secundarioIds: secundarios.get(f.op.id) ?? [],
     contactoTelefono: f.contactoTelefono,
     contactoEmail: f.contactoEmail,
   }));
@@ -904,13 +924,14 @@ export async function oportunidadConNombres(
     .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.id, id)))
     .limit(1);
   if (!fila) throw new VentasError(404, "not_found", "Esa oportunidad no existe");
-  const [intereses, formularios, ajustes, voc] = await Promise.all([
+  const [intereses, formularios, ajustes, voc, secundarios] = await Promise.all([
     interesDeOportunidades(organizationId, [id]),
     formulariosDeOportunidades(organizationId, [id]),
     leerAjustesVentas(organizationId),
     vocabulario(),
+    secundariosDeOportunidades(organizationId, [id]),
   ]);
-  return aOportunidad(
+  const dto = aOportunidad(
     fila.op,
     {
       contactoNombre: fila.contactoNombre,
@@ -922,6 +943,7 @@ export async function oportunidadConNombres(
     ajustes,
     voc.cierrePorSinRespuesta
   );
+  return { ...dto, secundarioIds: secundarios.get(id) ?? [] };
 }
 
 /** 068 — El índice único parcial frena una segunda oportunidad abierta. */

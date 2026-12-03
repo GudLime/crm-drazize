@@ -5,7 +5,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { entradaValida } from "@/lib/plantilla-mapeo";
 import { countVariables } from "@/lib/templates";
-import { serializeTemplate } from "@/server/whatsapp/templates";
+import { leerMapeoGlobal, serializeTemplate } from "@/server/whatsapp/templates";
 
 export const dynamic = "force-dynamic";
 
@@ -26,5 +26,6 @@ export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
   if (!t) return apiError(404, "not_found", "Plantilla no encontrada");
   const mapeo = body.data.mapeo.slice(0, countVariables(t.body));
   const [actualizada] = await db.update(schema.template).set({ mapeo }).where(where).returning();
-  return Response.json({ template: serializeTemplate(actualizada ?? { ...t, mapeo }) });
+  const global = await leerMapeoGlobal(session.organizationId);
+  return Response.json({ template: serializeTemplate(actualizada ?? { ...t, mapeo }, global) });
 });

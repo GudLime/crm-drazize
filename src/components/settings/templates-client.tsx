@@ -28,7 +28,7 @@ import {
   templateLanguageName,
 } from "@/lib/template-languages";
 import { cn } from "@/lib/utils";
-import { CAMPOS_MAPEO, PREFIJO_TEXTO } from "@/lib/plantilla-mapeo";
+import { CAMPOS_MAPEO, ENTRADA_MANUAL, etiquetaEntrada, MAX_VARIABLES, PREFIJO_TEXTO } from "@/lib/plantilla-mapeo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -107,6 +107,8 @@ export function TemplatesClient() {
   const [syncing, setSyncing] = useState(false);
   const [syncMsg, setSyncMsg] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // v10 — Las variables de todas las plantillas (panel de la derecha).
+  const [mapeoGlobal, setMapeoGlobal] = useState<string[]>([]);
 
   const refetch = useCallback(async () => {
     const res = await fetch("/api/templates").catch(() => null);
@@ -114,8 +116,9 @@ export function TemplatesClient() {
       setTemplates((current) => current ?? []);
       return;
     }
-    const data = (await res.json()) as { templates: TemplateDto[] };
+    const data = (await res.json()) as { templates: TemplateDto[]; mapeoGlobal?: string[] };
     setTemplates(data.templates);
+    setMapeoGlobal(data.mapeoGlobal ?? []);
   }, []);
 
   /**
@@ -162,7 +165,8 @@ export function TemplatesClient() {
   const empty = templates !== null && templates.length === 0;
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="grid max-w-[1120px] gap-6 lg:grid-cols-[minmax(0,1fr)_320px] lg:items-start">
+    <div className="min-w-0 space-y-6">
       <HowItWorks defaultOpen={empty} />
 
       <section className="space-y-3" aria-labelledby="tpl-list-title">
@@ -248,6 +252,7 @@ export function TemplatesClient() {
                 {countVariables(t.body) > 0 && (
                   <MapeoVariables
                     template={t}
+                    global={mapeoGlobal}
                     onGuardado={(nueva) => setTemplates((ts) => ts?.map((x) => (x.id === nueva.id ? nueva : x)) ?? ts)}
                   />
                 )}
@@ -256,6 +261,14 @@ export function TemplatesClient() {
           </ul>
         )}
       </section>
+    </div>
+      <VariablesGlobales
+        mapeo={mapeoGlobal}
+        onGuardado={(m) => {
+          setMapeoGlobal(m);
+          void refetch();
+        }}
+      />
     </div>
   );
 }
@@ -594,81 +607,170 @@ function CreateForm({
   );
 }
 
-/**
- * v9 — Qué dato del CRM va en cada variable. Se precarga en el chat y en las
- * tareas de WhatsApp; siempre se puede editar antes de enviar.
- */
-function MapeoVariables({ template, onGuardado }: { template: TemplateDto; onGuardado: (t: TemplateDto) => void }) {
-  const n = countVariables(template.body);
-  const [mapeo, setMapeo] = useState<string[]>(() => Array.from({ length: n }, (_, i) => template.mapeo[i] ?? ""));
-  const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
+/** El selector de un dato: campos del CRM, texto fijo y lo que se pase en `extra`. */
+function SelectorDato({
+  entrada,
+  onCambio,
+  etiqueta,
+  primeras,
+}: {
+  entrada: string;
+  onCambio: (e: string) => void;
+  etiqueta: string;
+  /** Las opciones que van arriba (value → texto). */
+  primeras: [string, string][];
+}) {
+  const esTexto = entrada.startsWith(PREFIJO_TEXTO);
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Select
+        value={esTexto ? "texto" : entrada}
+        onValueChange={(v) => onCambio(v === "texto" ? PREFIJO_TEXTO : v)}
+        aria-label={etiqueta}
+        className="h-8 w-[210px] text-xs"
+      >
+        {primeras.map(([v, t]) => (
+          <option key={v} value={v}>
+            {t}
+          </option>
+        ))}
+        {CAMPOS_MAPEO.map((c) => (
+          <option key={c.id} value={c.id}>
+            {c.etiqueta}
+          </option>
+        ))}
+        <option value="texto">Texto fijo…</option>
+      </Select>
+      {esTexto && (
+        <Input
+          defaultValue={entrada.slice(PREFIJO_TEXTO.length)}
+          placeholder="El texto fijo"
+          maxLength={200}
+          aria-label={`${etiqueta}: texto fijo`}
+          className="h-8 min-w-[140px] flex-1 text-xs"
+          onBlur={(e) => {
+            const v = PREFIJO_TEXTO + e.target.value.trim();
+            if (v !== entrada) onCambio(v);
+          }}
+        />
+      )}
+    </div>
+  );
+}
 
-  async function guardar(siguiente: string[]) {
-    setMapeo(siguiente);
+function textoEstado(estado: "" | "guardando" | "guardado" | "error", reposo: string): string {
+  return estado === "guardando" ? "Guardando…" : estado === "guardado" ? "Guardado" : estado === "error" ? "No se pudo guardar" : reposo;
+}
+
+/**
+ * v10 — Las variables de TODAS las plantillas: qué dato va en cada número.
+ * Cada plantilla puede cambiar un número en particular.
+ */
+function VariablesGlobales({ mapeo, onGuardado }: { mapeo: string[]; onGuardado: (m: string[]) => void }) {
+  const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
+  // Se muestran los números en uso y uno más, hasta el máximo.
+  const usados = Math.min(MAX_VARIABLES, Math.max(3, mapeo.length + 1));
+  const filas = Array.from({ length: usados }, (_, i) => mapeo[i] ?? "");
+
+  async function guardar(i: number, valor: string) {
+    const sig = [...filas];
+    sig[i] = valor;
+    while (sig.length && !sig[sig.length - 1]) sig.pop();
     setEstado("guardando");
-    const res = await fetch(`/api/templates/${template.id}`, {
-      method: "PATCH",
+    const res = await fetch("/api/templates/variables", {
+      method: "PUT",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ mapeo: siguiente }),
+      body: JSON.stringify({ mapeo: sig }),
     }).catch(() => null);
     if (!res?.ok) {
       setEstado("error");
       return;
     }
-    const d = (await res.json()) as { template: TemplateDto };
-    onGuardado(d.template);
+    onGuardado(((await res.json()) as { mapeo: string[] }).mapeo);
     setEstado("guardado");
   }
 
-  const cambiar = (i: number, valor: string) => {
-    const sig = [...mapeo];
+  return (
+    <aside className="space-y-3 rounded-lg border bg-card p-4 lg:sticky lg:top-4">
+      <div>
+        <h3 className="text-sm font-semibold">Variables</h3>
+        <p className="mt-1 text-xs text-muted-foreground">
+          Qué dato va en cada número, para todas las plantillas (también las nuevas). Al enviar se completan solas y
+          se pueden editar. {textoEstado(estado, "")}
+        </p>
+      </div>
+      {filas.map((entrada, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="w-10 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
+          <SelectorDato
+            entrada={entrada}
+            etiqueta={`Dato de {{${i + 1}}} en todas las plantillas`}
+            primeras={[["", "A mano"]]}
+            onCambio={(v) => void guardar(i, v)}
+          />
+        </div>
+      ))}
+      <p className="text-xs text-muted-foreground">
+        Si una plantilla usa un número para otra cosa, cambialo solo en esa plantilla.
+      </p>
+    </aside>
+  );
+}
+
+/** v10 — Lo que una plantilla cambia respecto de las variables globales. */
+function MapeoVariables({
+  template,
+  global,
+  onGuardado,
+}: {
+  template: TemplateDto;
+  global: string[];
+  onGuardado: (t: TemplateDto) => void;
+}) {
+  const n = countVariables(template.body);
+  const [propio, setPropio] = useState<string[]>(() => Array.from({ length: n }, (_, i) => template.mapeoPropio[i] ?? ""));
+  const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
+
+  async function guardar(i: number, valor: string) {
+    const sig = [...propio];
     sig[i] = valor;
-    return sig;
-  };
+    setPropio(sig);
+    setEstado("guardando");
+    const res = await fetch(`/api/templates/${template.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mapeo: sig }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setEstado("error");
+      return;
+    }
+    onGuardado(((await res.json()) as { template: TemplateDto }).template);
+    setEstado("guardado");
+  }
 
   return (
     <div className="mt-3 space-y-2 rounded-md bg-subtle p-3">
       <p className="text-xs font-medium">
         Datos de cada variable
         <span className="ml-1.5 font-normal text-muted-foreground">
-          {estado === "guardando" ? "Guardando…" : estado === "guardado" ? "Guardado" : estado === "error" ? "No se pudo guardar" : "Se completan solos al enviar; se pueden editar."}
+          {textoEstado(estado, "Toman lo de Variables; cambialo acá solo si esta plantilla lo usa distinto.")}
         </span>
       </p>
-      {mapeo.map((entrada, i) => {
-        const esTexto = entrada.startsWith(PREFIJO_TEXTO);
-        return (
-          <div key={i} className="flex flex-wrap items-center gap-2">
-            <span className="w-10 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
-            <Select
-              value={esTexto ? "texto" : entrada}
-              onValueChange={(v) => void guardar(cambiar(i, v === "texto" ? PREFIJO_TEXTO : v))}
-              aria-label={`Dato de {{${i + 1}}}`}
-              className="h-8 w-[200px] text-xs"
-            >
-              <option value="">A mano</option>
-              {CAMPOS_MAPEO.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.etiqueta}
-                </option>
-              ))}
-              <option value="texto">Texto fijo…</option>
-            </Select>
-            {esTexto && (
-              <Input
-                defaultValue={entrada.slice(PREFIJO_TEXTO.length)}
-                placeholder="El texto fijo"
-                maxLength={200}
-                aria-label={`Texto fijo de {{${i + 1}}}`}
-                className="h-8 min-w-[160px] flex-1 text-xs"
-                onBlur={(e) => {
-                  const v = PREFIJO_TEXTO + e.target.value.trim();
-                  if (v !== entrada) void guardar(cambiar(i, v));
-                }}
-              />
-            )}
-          </div>
-        );
-      })}
+      {propio.map((entrada, i) => (
+        <div key={i} className="flex items-center gap-2">
+          <span className="w-10 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
+          <SelectorDato
+            entrada={entrada}
+            etiqueta={`Dato de {{${i + 1}}}`}
+            primeras={[
+              ["", `Como en Variables (${etiquetaEntrada(global[i])})`],
+              [ENTRADA_MANUAL, "A mano"],
+            ]}
+            onCambio={(v) => void guardar(i, v)}
+          />
+        </div>
+      ))}
     </div>
   );
 }

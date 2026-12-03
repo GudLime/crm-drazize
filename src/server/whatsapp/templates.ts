@@ -5,6 +5,7 @@ import {
   validateBodyVariables,
 } from "@/lib/templates";
 import { getDb, schema } from "@/lib/db";
+import { mapeoEfectivo } from "@/lib/plantilla-mapeo";
 import { newId } from "@/lib/db/ids";
 import { graphRequest, MetaApiError, normalizeRecipient } from "@/lib/meta/client";
 import { destinatarioMeta } from "@/lib/meta/destinatario";
@@ -55,7 +56,11 @@ export { countVariables, renderBody, validateBodyVariables };
 
 type TemplateRow = typeof schema.template.$inferSelect;
 
-export function serializeTemplate(t: TemplateRow) {
+/**
+ * v10 — `mapeo` es lo que vale cada número (lo propio o el global) y
+ * `mapeoPropio`, lo que cambió esta plantilla. Sin `global`, lo propio.
+ */
+export function serializeTemplate(t: TemplateRow, global: readonly string[] = []) {
   return {
     id: t.id,
     name: t.name,
@@ -64,8 +69,27 @@ export function serializeTemplate(t: TemplateRow) {
     body: t.body,
     status: t.status,
     rejectionReason: t.rejectionReason,
-    mapeo: t.mapeo ?? [],
+    mapeo: mapeoEfectivo(global, t.mapeo ?? [], countVariables(t.body)),
+    mapeoPropio: t.mapeo ?? [],
   };
+}
+
+/** v10 — Qué dato va en cada número para todas las plantillas. */
+export async function leerMapeoGlobal(organizationId: string): Promise<string[]> {
+  const [f] = await getDb()
+    .select({ mapeo: schema.templateMapeoGlobal.mapeo })
+    .from(schema.templateMapeoGlobal)
+    .where(eq(schema.templateMapeoGlobal.organizationId, organizationId))
+    .limit(1);
+  return f?.mapeo ?? [];
+}
+
+export async function guardarMapeoGlobal(organizationId: string, mapeo: string[]): Promise<string[]> {
+  await getDb()
+    .insert(schema.templateMapeoGlobal)
+    .values({ organizationId, mapeo })
+    .onConflictDoUpdate({ target: schema.templateMapeoGlobal.organizationId, set: { mapeo, updatedAt: new Date() } });
+  return mapeo;
 }
 
 /** Crea la plantilla y la manda a aprobación de Meta (FR-050). */

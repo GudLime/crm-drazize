@@ -16,7 +16,7 @@ import {
   Users,
 } from "lucide-react";
 import { emailOpcionalValido } from "@/lib/email";
-import { TIPOS_CONTACTO, etiqueta, type TipoContacto } from "@/lib/ventas";
+import { AVISO_PASAR_A_EMPRESA, TIPOS_CONTACTO, etiqueta, type TipoContacto } from "@/lib/ventas";
 import type { ContactDto } from "@/lib/types";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
@@ -259,7 +259,7 @@ export function ContactsClient({ reservas = false }: { reservas?: boolean }) {
                 key={c.id}
                 className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border bg-card px-3 py-3 sm:flex-nowrap sm:gap-x-4 sm:px-4"
               >
-                <ContactAvatar name={c.name} seed={c.id} />
+                <ContactAvatar name={c.name} seed={c.id} empresa={(c.tiposContacto ?? []).includes("propio")} />
                 {/* El 60% mínimo es lo que empuja los botones a su propio
                     renglón en el teléfono en vez de exprimir el nombre. */}
                 <div className="min-w-[60%] flex-1 sm:min-w-0">
@@ -536,7 +536,15 @@ function EditDialog({
           </Button>
           <Button
             disabled={!name.trim() || !emailValido}
-            onClick={() =>
+            onClick={() => {
+              // v10 — Pasar a «De la empresa» borra sus oportunidades: se advierte.
+              if (
+                tiposContacto.includes("propio") &&
+                !(contact.tiposContacto ?? []).includes("propio") &&
+                !window.confirm(AVISO_PASAR_A_EMPRESA)
+              ) {
+                return;
+              }
               void onSave({
                 name: name.trim(),
                 notes,
@@ -550,8 +558,8 @@ function EditDialog({
                 // Solo si cambió: mandarlo siempre reescribiría el interruptor
                 // de la Bandeja cada vez que alguien corrige un nombre.
                 ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
-              })
-            }
+              });
+            }}
           >
             Guardar
           </Button>

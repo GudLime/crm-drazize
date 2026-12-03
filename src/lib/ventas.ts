@@ -238,6 +238,10 @@ export function metrosTexto(n: number | null): string {
  * (comprar, alquilar, una inmobiliaria que pregunta) va en el tipo de la
  * oportunidad. «Lead» ya no es un tipo: ser lead es tener una oportunidad.
  */
+/** v10 — La advertencia antes de pasar un contacto a «De la empresa». */
+export const AVISO_PASAR_A_EMPRESA =
+  "Al marcarlo «De la empresa» se borran sus oportunidades, con sus tareas, y no se pueden recuperar. ¿Seguimos?";
+
 export const TIPOS_CONTACTO = [
   { value: "cliente", label: "Cliente" },
   { value: "proveedor", label: "Proveedor" },

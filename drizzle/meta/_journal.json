@@ -547,6 +547,13 @@
       "when": 1795615600000,
       "tag": "0077_plantillas_wa_y_citas",
       "breakpoints": true
+    },
+    {
+      "idx": 78,
+      "version": "7",
+      "when": 1795626400000,
+      "tag": "0078_responsables_y_variables",
+      "breakpoints": true
     }
   ]
 }

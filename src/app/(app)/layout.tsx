@@ -13,6 +13,7 @@ import { navKicker } from "@/lib/channels";
 import { avisoIaDe } from "@/server/ai/aviso";
 import { AvisoIaBanner } from "@/components/avisos/aviso-ia";
 import { AvisoGuardadoProvider } from "@/components/ui/aviso-guardado";
+import { RegistroNavegacion } from "@/components/volver";
 import { objetosDelMenu } from "@/server/motor/api";
 import { vocabulario } from "@/server/vocabulario";
 
@@ -58,6 +59,8 @@ export default async function AppLayout({
     >
       {/* «Cambios aplicados»: el aviso temporal de cada guardado. */}
       <AvisoGuardadoProvider>{children}</AvisoGuardadoProvider>
+      {/* v10 — Para que «Volver» sepa si hay una página anterior en el CRM. */}
+      <RegistroNavegacion />
     </AppShell>
   );
 }

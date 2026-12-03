@@ -91,6 +91,18 @@ export async function aplicarResponsable(input: {
     .where(input.soloSiSinNadie ? and(delOp, isNull(o.responsableUserId), eq(o.responsableIa, false)) : delOp)
     .returning();
   if (!fila) return null;
+  // 0078 — v10: el nuevo principal deja de ser secundario; con el agente no hay secundarios.
+  if (ia || userId) {
+    await db
+      .delete(schema.oportunidadSecundario)
+      .where(
+        and(
+          eq(schema.oportunidadSecundario.organizationId, organizationId),
+          eq(schema.oportunidadSecundario.oportunidadId, oportunidadId),
+          ...(ia ? [] : [eq(schema.oportunidadSecundario.userId, userId!)])
+        )
+      );
+  }
 
   const ids = [anterior.userId, userId].filter((x): x is string => Boolean(x));
   const nombres = new Map(
@@ -136,4 +148,56 @@ export async function nombreDelAgente(organizationId: string): Promise<string> {
     .where(eq(schema.agentProfile.organizationId, organizationId))
     .limit(1);
   return p?.name?.trim() || "Asistente";
+}
+
+/** 0078 — v10: los responsables secundarios de varias oportunidades. */
+export async function secundariosDe(organizationId: string, oportunidadIds: readonly string[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  if (oportunidadIds.length === 0) return out;
+  const filas = await getDb()
+    .select({ oportunidadId: schema.oportunidadSecundario.oportunidadId, userId: schema.oportunidadSecundario.userId })
+    .from(schema.oportunidadSecundario)
+    .where(
+      scoped(
+        schema.oportunidadSecundario.organizationId,
+        organizationId,
+        inArray(schema.oportunidadSecundario.oportunidadId, [...oportunidadIds])
+      )
+    )
+    .orderBy(schema.oportunidadSecundario.at);
+  for (const f of filas) out.set(f.oportunidadId, [...(out.get(f.oportunidadId) ?? []), f.userId]);
+  return out;
+}
+
+/**
+ * 0078 — v10: los secundarios de una oportunidad (supervisan: ven la
+ * oportunidad y su chat). Nunca el principal ni el agente; con el agente a
+ * cargo no hay secundarios. Devuelve false si alguno no es del equipo.
+ */
+export async function cambiarSecundarios(
+  organizationId: string,
+  oportunidadId: string,
+  userIds: readonly string[]
+): Promise<boolean> {
+  const db = getDb();
+  const [op] = await db
+    .select({ principal: schema.oportunidad.responsableUserId, ia: schema.oportunidad.responsableIa })
+    .from(schema.oportunidad)
+    .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.id, oportunidadId)))
+    .limit(1);
+  if (!op) return false;
+  const equipo = new Set((await listarResponsables(organizationId)).map((r) => r.userId));
+  const pedidos = [...new Set(userIds)].filter((u) => u !== op.principal);
+  if (pedidos.some((u) => !equipo.has(u))) return false;
+  const finales = op.ia ? [] : pedidos;
+  await db
+    .delete(schema.oportunidadSecundario)
+    .where(scoped(schema.oportunidadSecundario.organizationId, organizationId, eq(schema.oportunidadSecundario.oportunidadId, oportunidadId)));
+  if (finales.length) {
+    await db
+      .insert(schema.oportunidadSecundario)
+      .values(finales.map((userId) => ({ organizationId, oportunidadId, userId })))
+      .onConflictDoNothing();
+  }
+  return true;
 }

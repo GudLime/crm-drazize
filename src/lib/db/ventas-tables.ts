@@ -635,3 +635,24 @@ export const tareaAutomaticaCreada = pgTable(
   },
   (t) => [primaryKey({ columns: [t.oportunidadId, t.plantillaId, t.estado] })]
 );
+
+/**
+ * 0078 — v10: responsables secundarios. Supervisan: ven la oportunidad y su
+ * chat (y la pueden editar). El principal es `oportunidad.responsable_user_id`.
+ */
+export const oportunidadSecundario = pgTable(
+  "oportunidad_secundario",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    oportunidadId: text("oportunidad_id")
+      .notNull()
+      .references(() => oportunidad.id, { onDelete: "cascade" }),
+    userId: text("user_id")
+      .notNull()
+      .references(() => user.id, { onDelete: "cascade" }),
+    at: timestamp("at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.oportunidadId, t.userId] }), index("oportunidad_secundario_user_idx").on(t.organizationId, t.userId)]
+);

@@ -122,8 +122,10 @@ export type TemplateDto = {
   body: string;
   status: "draft" | "pending" | "approved" | "rejected";
   rejectionReason: string | null;
-  /** v9 — Qué dato del CRM va en cada variable (ver lib/plantilla-mapeo). */
+  /** v9 — Qué dato del CRM va en cada variable (v10: lo propio o, si no, el global). */
   mapeo: string[];
+  /** v10 — Lo que cambió esta plantilla respecto del global ("" = como el global). */
+  mapeoPropio: string[];
 };
 
 export type StageDto = {

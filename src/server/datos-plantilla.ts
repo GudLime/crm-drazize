@@ -90,6 +90,8 @@ export async function datosParaPlantilla(organizationId: string, contactId: stri
     ambientes: textoAmbientes(ambientes.map((a) => a.n)),
     vendedor: primero(o?.vendedor),
     fecha_visita: proxima ? `${fmtDia.format(proxima)} a las ${fmtHora.format(proxima)}` : null,
+    dia_visita: proxima ? fmtDia.format(proxima) : null,
+    hora_visita: proxima ? fmtHora.format(proxima) : null,
     unidad: o?.unidad ?? null,
   };
 }

@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useVolver } from "@/components/volver";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { ArrowLeft, Mail, Phone } from "lucide-react";
@@ -31,6 +32,7 @@ const TARJETA = "rounded-tarjeta border border-border bg-card shadow-tarjeta";
 export function ContactoClient({ reservas = false }: { reservas?: boolean }) {
   const { id } = useParams<{ id: string }>();
   const voc = useVocabulario();
+  const volver = useVolver("/contacts");
   const avisar = useAvisoGuardado();
   const [contacto, setContacto] = useState<ContactDto | null>(null);
   const [anuncio, setAnuncio] = useState<AnuncioDto | null>(null);
@@ -96,13 +98,13 @@ export function ContactoClient({ reservas = false }: { reservas?: boolean }) {
           <div className="flex flex-wrap items-start gap-4">
             <button
               type="button"
-              onClick={() => history.back()}
+              onClick={volver}
               aria-label="Volver"
               className="grid size-10 shrink-0 place-items-center rounded-full border border-border text-text-2 hover:bg-accent hover:text-foreground"
             >
               <ArrowLeft className="size-4" />
             </button>
-            <ContactAvatar name={contacto.name} seed={contacto.id} size="md" />
+            <ContactAvatar name={contacto.name} seed={contacto.id} size="md" empresa={(contacto.tiposContacto ?? []).includes("propio")} />
             <div className="min-w-0 flex-1">
               <h1 className="truncate text-[22px] font-bold tracking-tight">{contacto.name}</h1>
               {voc.inmobiliario && (

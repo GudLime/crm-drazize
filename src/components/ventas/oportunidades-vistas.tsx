@@ -201,6 +201,7 @@ function celda(
         <span className="flex min-w-0 items-center gap-2.5 font-medium">
           <Avatar o={o} />
           <span className="truncate">{o.nombre}</span>
+          <BadgeTipo tipo={o.tipo} />
           <BotonAbrir o={o} />
         </span>
       );
@@ -650,6 +651,26 @@ function Lista({
   );
 }
 
+/** v10 — Venta, Alquiler o Inmobiliaria: un badge chico que no agranda la tarjeta. */
+const BADGE_TIPO: Record<string, { texto: string; clase: string }> = {
+  venta: { texto: "Venta", clase: "bg-brand-tint text-brand-ink" },
+  alquiler: { texto: "Alquiler", clase: "bg-warning-tint text-warning-text" },
+  inmobiliaria: { texto: "Inmob.", clase: "bg-subtle text-text-2" },
+};
+
+export function BadgeTipo({ tipo }: { tipo: string | null | undefined }) {
+  const b = tipo ? BADGE_TIPO[tipo] : undefined;
+  if (!b) return null;
+  return (
+    <span
+      title={tipo === "inmobiliaria" ? "Inmobiliaria" : b.texto}
+      className={cn("shrink-0 rounded px-1 py-px text-[10px] font-semibold uppercase leading-[14px] tracking-wide", b.clase)}
+    >
+      {b.texto}
+    </span>
+  );
+}
+
 function Tarjeta({
   o,
   iconoDe,
@@ -695,7 +716,10 @@ function Tarjeta({
       <div className="flex items-center gap-2.5 pr-8">
         <Avatar o={o} grande={!compacta} />
         <div className="min-w-0 flex-1">
-          <p className="truncate font-semibold">{o.nombre}</p>
+          <p className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-semibold">{o.nombre}</span>
+            {voc.inmobiliario && <BadgeTipo tipo={o.tipo} />}
+          </p>
           {!compacta && <p className="text-[12px] text-text-3">{haceCuanto(o.ultimaInteraccion)}</p>}
         </div>
       </div>
