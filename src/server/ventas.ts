@@ -174,6 +174,11 @@ export const tareaSchema = z.object({
   mensaje: z.string().max(4096).nullable().optional(),
   /** 0063 — El asunto del mail. Si no viene, no se cambia. */
   asunto: z.string().trim().max(300).nullable().optional(),
+  /** v9 — El WhatsApp es una plantilla aprobada (con sus valores). Si no viene, no se cambia. */
+  waPlantilla: z
+    .object({ templateId: z.string().min(1).max(64), variables: z.array(z.string().max(1000)).max(10) })
+    .nullable()
+    .optional(),
 });
 
 export type EdificioDto = {
@@ -293,6 +298,8 @@ export type TareaDto = {
   /** 0063 — Lo que se le manda (WhatsApp o mail) y el asunto del mail. */
   mensaje?: string | null;
   asunto?: string | null;
+  /** v9 — La plantilla del WhatsApp (en vez de texto libre), o null. */
+  waPlantilla?: { templateId: string; variables: string[] } | null;
   /** 0063 — Cuándo salió, y por qué no pudo salir. */
   enviadaAt?: string | null;
   aviso?: string | null;
@@ -1055,6 +1062,7 @@ function aTarea(
     conversationId: fila.conversationId ?? null,
     mensaje: fila.mensaje ?? null,
     asunto: fila.asunto ?? null,
+    waPlantilla: fila.waPlantilla ?? null,
     enviadaAt: fila.enviadaAt?.toISOString() ?? null,
     aviso: fila.aviso ?? null,
   };
@@ -1137,6 +1145,7 @@ async function valoresTarea(organizationId: string, datos: z.infer<typeof tareaS
     ...(datos.edificioId !== undefined ? { edificioId: datos.edificioId ?? null } : {}),
     ...(datos.mensaje !== undefined ? { mensaje: oNulo(datos.mensaje) } : {}),
     ...(datos.asunto !== undefined ? { asunto: oNulo(datos.asunto) } : {}),
+    ...(datos.waPlantilla !== undefined ? { waPlantilla: datos.waPlantilla } : {}),
   };
 }
 
@@ -1193,6 +1202,11 @@ async function intentoDeTarea(
   });
 }
 
+/** v9 — El comienzo del minuto en curso (lo anterior ya pasó). */
+export function inicioDelMinuto(ms: number): number {
+  return Math.floor(ms / 60_000) * 60_000;
+}
+
 export async function crearTarea(
   organizationId: string,
   datos: z.infer<typeof tareaSchema>,
@@ -1201,10 +1215,11 @@ export async function crearTarea(
   const valores = await valoresTarea(organizationId, datos);
   // v8 — Una tarea que se carga con fecha pasada ya ocurrió: queda hecha
   // («Listo»; una visita o reunión pasa a cita en «Vino»). Un WhatsApp
-  // programado en el pasado no se manda.
+  // programado en el pasado no se manda. v9 — El pasado termina antes del
+  // minuto actual: una tarea a esta misma hora queda pendiente.
   if (
     valores.fecha &&
-    valores.fecha.getTime() < Date.now() &&
+    valores.fecha.getTime() < inicioDelMinuto(Date.now()) &&
     (valores.estado === "realizar" || valores.estado === "programado")
   ) {
     valores.estado = "listo";

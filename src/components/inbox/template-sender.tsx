@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { templateLanguageName } from "@/lib/template-languages";
 import type { TemplateDto } from "@/lib/types";
 import { countVariables } from "@/lib/templates";
+import { etiquetaEntrada, valoresDeMapeo, type DatosPlantilla } from "@/lib/plantilla-mapeo";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -15,9 +16,12 @@ import { Select } from "@/components/ui/select";
  */
 export function TemplateSender({
   conversationId,
+  contactId,
   onSent,
 }: {
   conversationId: string;
+  /** v9 — Para precargar las variables con los datos del CRM. */
+  contactId?: string;
   onSent: () => void;
 }) {
   const [templates, setTemplates] = useState<TemplateDto[] | null>(null);
@@ -25,6 +29,7 @@ export function TemplateSender({
   const [variables, setVariables] = useState<string[]>([]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const datos = useDatosPlantilla(contactId);
 
   useEffect(() => {
     let cancelled = false;
@@ -105,7 +110,8 @@ export function TemplateSender({
           value={selectedId}
           onValueChange={(valor) => {
             setSelectedId(valor);
-            setVariables([]);
+            const t = templates.find((x) => x.id === valor);
+            setVariables(t ? valoresDeMapeo(t.mapeo, countVariables(t.body), datos) : []);
           }}
           className="w-full"
         >
@@ -126,6 +132,9 @@ export function TemplateSender({
         <div key={i} className="space-y-1.5">
           <Label htmlFor={`template-variable-${i + 1}`}>
             Valor de {`{{${i + 1}}}`}
+            {selected?.mapeo[i] && (
+              <span className="ml-1.5 font-normal text-muted-foreground">· {etiquetaEntrada(selected.mapeo[i])}</span>
+            )}
           </Label>
           <Input
             id={`template-variable-${i + 1}`}
@@ -153,4 +162,21 @@ export function TemplateSender({
       </Button>
     </div>
   );
+}
+
+/** v9 — Los datos del CRM del contacto, para precargar variables. */
+export function useDatosPlantilla(contactId: string | null | undefined): DatosPlantilla {
+  const [datos, setDatos] = useState<DatosPlantilla>({});
+  useEffect(() => {
+    if (!contactId) return;
+    let cancelado = false;
+    fetch(`/api/contacts/${contactId}/datos-plantilla`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ datos: DatosPlantilla }>) : { datos: {} }))
+      .then((d) => !cancelado && setDatos(d.datos ?? {}))
+      .catch(() => undefined);
+    return () => {
+      cancelado = true;
+    };
+  }, [contactId]);
+  return datos;
 }

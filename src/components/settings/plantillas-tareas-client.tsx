@@ -5,9 +5,11 @@ import { Minus, Plus, Sparkles } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Ventana } from "@/components/ui/ventana";
 import { IconoTipo } from "@/components/ventas/tareas-client";
 import {
   completarMensaje,
+  esAutomatizacion,
   SITUACIONES,
   VARIABLES,
   VENCIMIENTOS,
@@ -35,6 +37,7 @@ const NUEVA: Borrador = {
   mensaje: "",
   activa: true,
   origenes: [],
+  modo: "sugerencia",
 };
 
 function resumen(p: Plantilla): string {
@@ -45,7 +48,7 @@ function resumen(p: Plantilla): string {
     p.situacion === "no_contesta" ? `sin respuesta hace ${p.diasSinRespuesta ?? 3} días` : null,
     p.mensaje ? "con mensaje" : null,
     p.origenes?.length ? `solo ${p.origenes.join(", ")}` : null,
-    p.situacion === "al_asignar" ? "se crea sola" : null,
+    esAutomatizacion(p) ? "se crea sola" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -80,7 +83,6 @@ export function PlantillasTareasClient() {
     }
     const d = (await r.json()) as { plantillas: Plantilla[] };
     setPlantillas(d.plantillas);
-    setBorrador((b) => b ?? (d.plantillas[0] ? { ...d.plantillas[0] } : { ...NUEVA }));
   }
   useEffect(() => {
     void cargar();
@@ -117,6 +119,7 @@ export function PlantillasTareasClient() {
       mensaje: borrador.mensaje || null,
       activa: borrador.activa,
       origenes: borrador.origenes ?? [],
+      modo: borrador.situacion === "al_asignar" ? "automatizacion" : (borrador.modo ?? "sugerencia"),
     };
     const r = await fetch(borrador.id ? `/api/settings/tareas/${borrador.id}` : "/api/settings/tareas", {
       method: borrador.id ? "PATCH" : "POST",
@@ -128,9 +131,8 @@ export function PlantillasTareasClient() {
       setError(e?.error?.message ?? "No se pudo guardar");
       return;
     }
-    const d = (await r.json()) as { plantilla: Plantilla };
-    setBorrador({ ...d.plantilla });
-    setAviso("Guardado");
+    // v9 — Se guarda y se cierra la ventana.
+    setBorrador(null);
     await cargar();
   }
 
@@ -174,8 +176,8 @@ export function PlantillasTareasClient() {
         <div>
           <h1 className="text-[20px] font-bold tracking-tight">Plantillas de tareas</h1>
           <p className="text-sm text-text-2">
-            Lo que se le sugiere al vendedor en cada oportunidad según en qué situación está. Solo las de «Al
-            asignarle responsable» se crean solas; las demás las elige el vendedor.
+            Según en qué situación está cada oportunidad, la tarea se le sugiere al vendedor
+            (<strong>Sugerencia</strong>) o se crea sola (<strong>Automatización</strong>).
           </p>
         </div>
         <Button size="sm" onClick={() => setBorrador({ ...NUEVA })}>
@@ -183,7 +185,7 @@ export function PlantillasTareasClient() {
         </Button>
       </div>
 
-      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,1fr)_420px]">
+      <div>
         <div className="space-y-4">
           {grupos.length === 0 && <p className="text-sm text-text-3">No hay plantillas. Creá la primera.</p>}
           {grupos.map((g) => (
@@ -214,6 +216,9 @@ export function PlantillasTareasClient() {
                       <p className="truncate text-[13.5px] font-medium">{p.nombre}</p>
                       <p className="truncate text-[11.5px] text-text-3">{resumen(p)}</p>
                     </div>
+                    {esAutomatizacion(p) && (
+                      <span className="rounded-full bg-info-tint px-2 py-0.5 text-[11px] font-medium text-info-text">Automática</span>
+                    )}
                     <span className="text-[11.5px] text-text-3">{p.activa ? "Activa" : "Pausada"}</span>
                     <span onClick={(e) => e.stopPropagation()}>
                       <Switch checked={p.activa} onCheckedChange={(v) => void alternar(p, v)} label={`Activa: ${p.nombre}`} />
@@ -226,10 +231,46 @@ export function PlantillasTareasClient() {
         </div>
 
         {borrador && (
-          <aside className="space-y-4 rounded-xl border border-border bg-card p-4 lg:sticky lg:top-4">
-            <h2 className="text-[15px] font-bold">{borrador.id ? "Editar plantilla" : "Nueva plantilla"}</h2>
+          // v9 — Editar es una ventana, con dos solapas: Sugerencia o Automatización.
+          <Ventana
+            titulo={borrador.id ? "Editar plantilla" : "Nueva plantilla"}
+            onCerrar={() => setBorrador(null)}
+            className="sm:max-w-[560px]"
+          >
+            <div className="max-h-[72vh] space-y-4 overflow-y-auto pr-1">
+            <div role="tablist" aria-label="Modo" className="grid grid-cols-2 gap-1 rounded-lg bg-subtle p-1">
+              {(["sugerencia", "automatizacion"] as const).map((m) => {
+                const activo = (borrador.situacion === "al_asignar" ? "automatizacion" : (borrador.modo ?? "sugerencia")) === m;
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    role="tab"
+                    aria-selected={activo}
+                    onClick={() =>
+                      setBorrador({
+                        ...borrador,
+                        modo: m,
+                        situacion: m === "sugerencia" && borrador.situacion === "al_asignar" ? "sin_contacto" : borrador.situacion,
+                      })
+                    }
+                    className={cn(
+                      "h-8 rounded-md text-[13px] font-semibold",
+                      activo ? "bg-card text-text shadow-sm" : "text-text-3 hover:text-text"
+                    )}
+                  >
+                    {m === "sugerencia" ? "Sugerencia" : "Automatización"}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[12px] text-text-3">
+              {(borrador.situacion === "al_asignar" || borrador.modo === "automatizacion")
+                ? "Se crea sola cuando se cumple la situación (y el origen, si elegís alguno), con el vencimiento de abajo."
+                : "Se le sugiere al vendedor en la oportunidad; él decide si la crea."}
+            </p>
             <label className="block space-y-1">
-              <span className="text-[12px] font-medium text-text-3">Nombre</span>
+              <span className="text-[12px] font-medium text-text-3">Nombre (acepta {"{nombre}"}, {"{edificio}"}…)</span>
               <input
                 value={borrador.nombre}
                 onChange={(e) => setBorrador({ ...borrador, nombre: e.target.value })}
@@ -247,7 +288,7 @@ export function PlantillasTareasClient() {
               </div>
             </div>
             <label className="block space-y-1">
-              <span className="text-[12px] font-medium text-text-3">{borrador.situacion === "al_asignar" ? "Cuándo se crea" : "Cuándo se sugiere"}</span>
+              <span className="text-[12px] font-medium text-text-3">{esAutomatizacion(borrador) ? "Cuándo se crea" : "Cuándo se sugiere"}</span>
               <Select
                 value={borrador.situacion}
                 onValueChange={(s) =>
@@ -259,7 +300,7 @@ export function PlantillasTareasClient() {
                 }
                 className="w-full"
               >
-                {SITUACIONES.map((s) => (
+                {SITUACIONES.filter((s) => s.clave !== "al_asignar" || esAutomatizacion(borrador)).map((s) => (
                   <option key={s.clave} value={s.clave}>
                     {s.nombre} · {nombreEstado(voc, s.etapa)}
                   </option>
@@ -318,7 +359,9 @@ export function PlantillasTareasClient() {
               </span>
             </div>
             <div className="space-y-1">
-              <span className="text-[12px] font-medium text-text-3">Vence</span>
+              <span className="text-[12px] font-medium text-text-3">
+                {esAutomatizacion(borrador) ? "Para cuándo se crea" : "Vence"}
+              </span>
               <div className="flex flex-wrap gap-1.5">
                 {VENCIMIENTOS.filter((v) => v.value !== "antes_visita" || borrador.situacion === "visita_agendada").map((v) => (
                   <button key={v.value} type="button" onClick={() => setBorrador({ ...borrador, vence: v.value })} className={pastilla(borrador.vence === v.value)}>
@@ -353,13 +396,18 @@ export function PlantillasTareasClient() {
               <span className="text-[12px] font-medium text-text-3">Así le llega al vendedor</span>
               <div className="rounded-lg border border-brand-soft bg-gradient-to-b from-brand-tint to-card p-3">
                 <p className="mb-1.5 flex items-center gap-1.5 text-[11.5px] font-semibold text-brand-ink">
-                  <Sparkles className="size-3.5" /> {borrador.situacion === "al_asignar" ? "Se crea sola al asignar" : "Sugerida para esta etapa"}
+                  <Sparkles className="size-3.5" />{" "}
+                  {borrador.situacion === "al_asignar"
+                    ? "Se crea sola al asignar"
+                    : esAutomatizacion(borrador)
+                      ? "Se crea sola en esta situación"
+                      : "Sugerida para esta etapa"}
                 </p>
                 <div className="flex items-start gap-2">
                   <IconoTipo tipo={borrador.tipo} />
                   <div className="min-w-0 text-[13px]">
                     <p className="font-semibold">
-                      {borrador.nombre || "Sin nombre"}{" "}
+                      {completarMensaje(borrador.nombre, EJEMPLO) || "Sin nombre"}{" "}
                       <span className="font-normal text-text-3">
                         · para {VENCIMIENTOS.find((v) => v.value === borrador.vence)?.label.toLowerCase() ?? "hoy"}
                       </span>
@@ -384,7 +432,8 @@ export function PlantillasTareasClient() {
                 {borrador.id ? "Guardar cambios" : "Crear plantilla"}
               </Button>
             </div>
-          </aside>
+            </div>
+          </Ventana>
         )}
       </div>
     </div>

@@ -266,6 +266,8 @@ export const tareaVenta = pgTable(
     enviadaAt: timestamp("enviada_at"),
     /** 0063 — Por qué no salió (la ventana de 24 h estaba cerrada…). */
     aviso: text("aviso"),
+    /** 0076 — v9: un WhatsApp que sale como plantilla aprobada, con sus valores. */
+    waPlantilla: jsonb("wa_plantilla").$type<{ templateId: string; variables: string[] } | null>(),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -583,6 +585,8 @@ export const tareaPlantilla = pgTable(
     orden: integer("orden").notNull().default(0),
     /** 0061 — Solo para estos orígenes (vacío = todos). */
     origenes: jsonb("origenes").$type<string[]>().notNull().default([]),
+    /** 0075 — v9: «sugerencia» o «automatizacion». */
+    modo: text("modo").notNull().default("sugerencia"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
@@ -611,4 +615,23 @@ export const sugerenciaDescartada = pgTable(
     at: timestamp("at").notNull().defaultNow(),
   },
   (t) => [primaryKey({ columns: [t.oportunidadId, t.plantillaId] })]
+);
+
+/** 0075 — v9: la automatización ya creó su tarea en esta oportunidad y etapa. */
+export const tareaAutomaticaCreada = pgTable(
+  "tarea_automatica_creada",
+  {
+    organizationId: text("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    oportunidadId: text("oportunidad_id")
+      .notNull()
+      .references(() => oportunidad.id, { onDelete: "cascade" }),
+    plantillaId: text("plantilla_id")
+      .notNull()
+      .references(() => tareaPlantilla.id, { onDelete: "cascade" }),
+    estado: text("estado").notNull(),
+    at: timestamp("at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.oportunidadId, t.plantillaId, t.estado] })]
 );

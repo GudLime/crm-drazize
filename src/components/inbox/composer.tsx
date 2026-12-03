@@ -698,7 +698,7 @@ export function Composer({
             </p>
           </div>
         </div>
-        <TemplateSender conversationId={conversation.id} onSent={onSent} />
+        <TemplateSender conversationId={conversation.id} contactId={conversation.contact.id} onSent={onSent} />
       </div>,
       true
     );

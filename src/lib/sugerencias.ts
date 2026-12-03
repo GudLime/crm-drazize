@@ -64,7 +64,28 @@ export const VENCIMIENTOS = [
   { value: "cierre-1h", label: "1 h antes de que cierre la ventana de WhatsApp" },
   { value: "cierre-2h", label: "2 h antes de que cierre la ventana de WhatsApp" },
   { value: "cierre-4h", label: "4 h antes de que cierre la ventana de WhatsApp" },
+  /** v9 — Desde que se cumple la condición (sobre todo para las automatizaciones). */
+  { value: "en-0m", label: "En el momento" },
+  { value: "en-15m", label: "A los 15 minutos" },
+  { value: "en-1h", label: "A la hora" },
+  { value: "en-2h", label: "A las 2 horas" },
+  { value: "en-4h", label: "A las 4 horas" },
 ] as const;
+
+/** v9 — Sugerencia (la elige el vendedor) o automatización (se crea sola). */
+export const MODOS_PLANTILLA = ["sugerencia", "automatizacion"] as const;
+export type ModoPlantilla = (typeof MODOS_PLANTILLA)[number];
+
+/**
+ * v9 — «A los N minutos/horas» desde ahora: el instante. Undefined si el
+ * vencimiento no es de este tipo.
+ */
+export function instanteRelativo(vence: string, ahora: string): string | undefined {
+  const m = /^en-(\d{1,4})(m|h)$/.exec(vence);
+  if (!m) return undefined;
+  const ms = Number(m[1]) * (m[2] === "h" ? 3_600_000 : 60_000);
+  return new Date(Date.parse(ahora) + ms).toISOString();
+}
 
 /** v3 — La ventana de servicio de WhatsApp: 24 h desde el último mensaje del cliente. */
 const VENTANA_WHATSAPP_MS = 24 * 60 * 60 * 1000;
@@ -96,7 +117,13 @@ export type Plantilla = {
   orden: number;
   /** 0061 — Solo para estos orígenes (vacío = todos). */
   origenes: string[];
+  /** 0075 — v9: se sugiere o se crea sola. «Al asignar» es siempre automatización. */
+  modo?: ModoPlantilla;
 };
+
+/** v9 — ¿Se crea sola? */
+export const esAutomatizacion = (p: Pick<Plantilla, "modo" | "situacion">) =>
+  p.situacion === "al_asignar" || p.modo === "automatizacion";
 
 export type Cita = { at: string; status: "agendada" | "realizada" | "no_show" | "cancelada" };
 
@@ -243,8 +270,17 @@ export function aplicaAlOrigen(p: Pick<Plantilla, "origenes">, origen: string | 
   return Boolean(origen) && p.origenes.some((o) => plano(o) === plano(origen!));
 }
 
-/** Hasta 3 sugerencias, en el orden de las plantillas. */
-export function sugerencias(plantillas: readonly Plantilla[], ctx: ContextoSugerencias, maximo = 3): Sugerencia[] {
+/**
+ * Hasta 3 sugerencias, en el orden de las plantillas. v9 — `automaticas`:
+ * en vez de las que se sugieren, las automatizaciones que se cumplen (sin
+ * las «al asignar», que tienen su propio camino).
+ */
+export function sugerencias(
+  plantillas: readonly Plantilla[],
+  ctx: ContextoSugerencias,
+  maximo = 3,
+  opciones: { automaticas?: boolean } = {}
+): Sugerencia[] {
   const { cumple, diasSinRespuesta, proxima } = situaciones(ctx);
   const fmt = ctx.formatearFecha ?? fechaPorDefecto;
   const valores = {
@@ -263,6 +299,8 @@ export function sugerencias(plantillas: readonly Plantilla[], ctx: ContextoSuger
     if (!p.activa || descartadas.has(p.id) || abiertas.has(p.id)) continue;
     // Las «al asignar» se crean solas, nunca se sugieren.
     if (p.situacion === "al_asignar") continue;
+    // v9 — Cada modo por su lado: una automatización no se sugiere.
+    if (esAutomatizacion(p) !== Boolean(opciones.automaticas)) continue;
     if (!aplicaAlOrigen(p, ctx.oportunidad.origen ?? null)) continue;
     let porque: string | undefined;
     if (p.situacion === "no_contesta") {
@@ -273,7 +311,8 @@ export function sugerencias(plantillas: readonly Plantilla[], ctx: ContextoSuger
       porque = cumple.get(p.situacion as Situacion);
       if (!porque) continue;
     }
-    const antesDelCierre = instanteAntesDelCierre(p.vence, ctx.ultimoEntranteAt, ctx.ahora);
+    const cierre = instanteAntesDelCierre(p.vence, ctx.ultimoEntranteAt, ctx.ahora);
+    const antesDelCierre = cierre !== undefined ? cierre : instanteRelativo(p.vence, ctx.ahora);
     if (antesDelCierre === null) continue;
     const vence = antesDelCierre
       ? (ctx.diaDe ?? ((iso: string) => iso.slice(0, 10)))(antesDelCierre)
@@ -281,7 +320,8 @@ export function sugerencias(plantillas: readonly Plantilla[], ctx: ContextoSuger
     if (!vence) continue;
     salida.push({
       plantillaId: p.id,
-      titulo: p.nombre,
+      // v9 — El nombre también acepta {nombre}, {edificio}…
+      titulo: completarMensaje(p.nombre, valores) || p.nombre,
       tipo: p.tipo,
       vence,
       ...(antesDelCierre ? { venceAt: antesDelCierre } : {}),

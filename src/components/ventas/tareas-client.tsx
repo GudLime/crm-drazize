@@ -28,6 +28,7 @@ import { VentanaTarea } from "./ventana-tarea";
 import type { FormaDeVer } from "@/lib/oportunidades-lista";
 import { agruparTareas, fechaPropuesta, grupoConAlta, type GrupoTarea } from "@/lib/tareas-grupos";
 import { cn } from "@/lib/utils";
+import { enCincoMinutos } from "@/components/ui/calendario";
 import { TIPOS_TAREA, estadosDeTipo, etiqueta } from "@/lib/ventas";
 import { ResultadoLlamada } from "./resultado-llamada";
 import { BookingsClient } from "@/components/bookings/bookings-client";
@@ -320,7 +321,9 @@ export function TareasClient({ calendario }: { calendario?: CalendarioTareas }) 
   function abrirNueva(fecha: string | null = null) {
     setEditando(null);
     setSoloLectura(false);
-    setForm({ ...vacio, fecha: fecha ?? "" });
+    // v9 — Sin fecha del calendario, dentro de 5 minutos.
+    const cinco = enCincoMinutos();
+    setForm({ ...vacio, fecha: fecha ?? `${cinco.fecha}T${cinco.hora}` });
     setError(null);
     setAbierto(true);
   }

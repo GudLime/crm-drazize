@@ -10,7 +10,8 @@ import { listarPlantillas } from "@/server/plantillas-tareas";
 /**
  * 0059 — Tareas sugeridas en el detalle de la oportunidad: arma el contexto
  * (etapa, mensajes, citas, tareas abiertas, descartes) y llama a la función
- * pura. Crear y descartar las elige el vendedor; nada se crea solo.
+ * pura. Crear y descartar las elige el vendedor; las automatizaciones (v9)
+ * se crean solas desde `tareas-automaticas.ts`.
  */
 
 export type SugerenciasDto = {
@@ -23,7 +24,7 @@ export type SugerenciasDto = {
 /** La hora a la que vence una tarea sugerida. */
 const HORA = "10:00";
 
-async function contexto(organizationId: string, oportunidadId: string) {
+export async function contexto(organizationId: string, oportunidadId: string) {
   const db = getDb();
   const op = schema.oportunidad;
   const [o] = await db
@@ -195,9 +196,29 @@ export async function crearDesdeSugerencia(
   if (!c) throw new SugerenciaError(404, "not_found", "Esa oportunidad no existe");
   const s = sugerencias(plantillas, c.ctx, 100).find((x) => x.plantillaId === plantillaId);
   if (!s) throw new SugerenciaError(409, "ya_no_aplica", "Esa sugerencia ya no aplica");
-  const fecha = s.venceAt ? new Date(s.venceAt) : (zonedWallClockToUtc(s.vence, HORA, c.tz) ?? new Date());
+  const id = await insertarTareaDeSugerencia(organizationId, oportunidadId, s, {
+    tz: c.tz,
+    contactId: c.o.contactId,
+    responsableUserId: c.o.responsableUserId ?? userId,
+  });
+  return { tareaId: id, titulo: s.titulo, vence: s.vence };
+}
+
+/**
+ * La tarea de una sugerencia (o de una automatización, v9): la fecha
+ * calculada (a las 10:00 en la zona del negocio, o el instante exacto), el
+ * mensaje y su responsable.
+ */
+export async function insertarTareaDeSugerencia(
+  organizationId: string,
+  oportunidadId: string,
+  s: Sugerencia,
+  d: { tz: string; contactId: string | null; responsableUserId: string | null }
+): Promise<string> {
+  const fecha = s.venceAt ? new Date(s.venceAt) : (zonedWallClockToUtc(s.vence, HORA, d.tz) ?? new Date());
   // v3 — Un WhatsApp con su mensaje y la hora contada desde el cierre de la
-  // ventana sale solo a esa hora (queda Programado); el resto, Pendiente.
+  // ventana (o v9: a los N minutos) sale solo a esa hora (queda Programado);
+  // el resto, Pendiente.
   const programado = Boolean(s.venceAt && s.tipo === "mensaje" && s.mensaje);
   const id = newId("tareaVenta");
   await getDb()
@@ -211,12 +232,12 @@ export async function crearDesdeSugerencia(
       fecha,
       comentarios: s.tipo === "mensaje" || s.tipo === "correo" ? null : s.mensaje,
       mensaje: s.tipo === "mensaje" || s.tipo === "correo" ? s.mensaje : null,
-      contactId: c.o.contactId,
+      contactId: d.contactId,
       oportunidadId,
-      responsableUserId: c.o.responsableUserId ?? userId,
-      plantillaId,
+      responsableUserId: d.responsableUserId,
+      plantillaId: s.plantillaId,
     });
-  return { tareaId: id, titulo: s.titulo, vence: s.vence };
+  return id;
 }
 
 /** Descartar: se oculta mientras la oportunidad siga en esta etapa. */

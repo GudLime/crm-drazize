@@ -28,6 +28,7 @@ import {
   templateLanguageName,
 } from "@/lib/template-languages";
 import { cn } from "@/lib/utils";
+import { CAMPOS_MAPEO, PREFIJO_TEXTO } from "@/lib/plantilla-mapeo";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
@@ -244,6 +245,12 @@ export function TemplatesClient() {
                     ? `Motivo del rechazo: ${t.rejectionReason}. ${STATUS_BADGE.rejected.hint}`
                     : STATUS_BADGE[t.status].hint}
                 </p>
+                {countVariables(t.body) > 0 && (
+                  <MapeoVariables
+                    template={t}
+                    onGuardado={(nueva) => setTemplates((ts) => ts?.map((x) => (x.id === nueva.id ? nueva : x)) ?? ts)}
+                  />
+                )}
               </li>
             ))}
           </ul>
@@ -584,5 +591,84 @@ function CreateForm({
         </p>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * v9 — Qué dato del CRM va en cada variable. Se precarga en el chat y en las
+ * tareas de WhatsApp; siempre se puede editar antes de enviar.
+ */
+function MapeoVariables({ template, onGuardado }: { template: TemplateDto; onGuardado: (t: TemplateDto) => void }) {
+  const n = countVariables(template.body);
+  const [mapeo, setMapeo] = useState<string[]>(() => Array.from({ length: n }, (_, i) => template.mapeo[i] ?? ""));
+  const [estado, setEstado] = useState<"" | "guardando" | "guardado" | "error">("");
+
+  async function guardar(siguiente: string[]) {
+    setMapeo(siguiente);
+    setEstado("guardando");
+    const res = await fetch(`/api/templates/${template.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ mapeo: siguiente }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setEstado("error");
+      return;
+    }
+    const d = (await res.json()) as { template: TemplateDto };
+    onGuardado(d.template);
+    setEstado("guardado");
+  }
+
+  const cambiar = (i: number, valor: string) => {
+    const sig = [...mapeo];
+    sig[i] = valor;
+    return sig;
+  };
+
+  return (
+    <div className="mt-3 space-y-2 rounded-md bg-subtle p-3">
+      <p className="text-xs font-medium">
+        Datos de cada variable
+        <span className="ml-1.5 font-normal text-muted-foreground">
+          {estado === "guardando" ? "Guardando…" : estado === "guardado" ? "Guardado" : estado === "error" ? "No se pudo guardar" : "Se completan solos al enviar; se pueden editar."}
+        </span>
+      </p>
+      {mapeo.map((entrada, i) => {
+        const esTexto = entrada.startsWith(PREFIJO_TEXTO);
+        return (
+          <div key={i} className="flex flex-wrap items-center gap-2">
+            <span className="w-10 shrink-0 font-mono text-xs">{`{{${i + 1}}}`}</span>
+            <Select
+              value={esTexto ? "texto" : entrada}
+              onValueChange={(v) => void guardar(cambiar(i, v === "texto" ? PREFIJO_TEXTO : v))}
+              aria-label={`Dato de {{${i + 1}}}`}
+              className="h-8 w-[200px] text-xs"
+            >
+              <option value="">A mano</option>
+              {CAMPOS_MAPEO.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.etiqueta}
+                </option>
+              ))}
+              <option value="texto">Texto fijo…</option>
+            </Select>
+            {esTexto && (
+              <Input
+                defaultValue={entrada.slice(PREFIJO_TEXTO.length)}
+                placeholder="El texto fijo"
+                maxLength={200}
+                aria-label={`Texto fijo de {{${i + 1}}}`}
+                className="h-8 min-w-[160px] flex-1 text-xs"
+                onBlur={(e) => {
+                  const v = PREFIJO_TEXTO + e.target.value.trim();
+                  if (v !== entrada) void guardar(cambiar(i, v));
+                }}
+              />
+            )}
+          </div>
+        );
+      })}
+    </div>
   );
 }

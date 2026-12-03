@@ -35,6 +35,15 @@ export function hoyISO(): string {
   return iso(d.getFullYear(), d.getMonth(), d.getDate());
 }
 
+/** v9 — La hora por defecto de una tarea nueva: dentro de 5 minutos. */
+export function enCincoMinutos(ahora: Date = new Date()): { fecha: string; hora: string } {
+  const d = new Date(ahora.getTime() + 5 * 60_000);
+  return {
+    fecha: iso(d.getFullYear(), d.getMonth(), d.getDate()),
+    hora: `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`,
+  };
+}
+
 export function sumarDias(fecha: string, dias: number): string {
   const [a, m, d] = fecha.split("-").map(Number) as [number, number, number];
   const x = new Date(a, m - 1, d + dias);
