@@ -13,6 +13,8 @@ export type PaginaConVistas = (typeof PAGINAS_CON_VISTAS)[number];
 /** El responsable «yo» se resuelve con quien mira; «sin» = sin asignar. */
 export const RESPONSABLE_YO = "yo";
 export const RESPONSABLE_SIN = "sin";
+/** v10 — En el filtro de tipo: las que no tienen tipo. */
+export const TIPO_SIN = "sin";
 
 export const filtrosSchema = z
   .object({
@@ -27,6 +29,8 @@ export const filtrosSchema = z
     paraCerrar: z.boolean().optional(),
     /** Inicio — asignadas y todavía sin primer contacto. */
     sinPrimerContacto: z.boolean().optional(),
+    /** v10 — Venta, Alquiler o Inmobiliaria ("sin" = sin tipo). */
+    tipos: z.array(z.string().min(1).max(20)).max(5).optional(),
     /** Abiertas (Recibido…Visitó) o cerradas (Reservó, Compró, Perdido, No calificado). */
     situacion: z.enum(["abiertas", "cerradas"]).optional(),
     /**
@@ -120,6 +124,8 @@ export function filtrosDeLaUrl(params: URLSearchParams): Filtros | null {
   if (edificios.length) f.edificios = edificios.slice(0, 100);
   const origenes = lista("origen");
   if (origenes.length) f.origenes = origenes.slice(0, 100);
+  const tipos = lista("tipo");
+  if (tipos.length) f.tipos = tipos.slice(0, 5);
   if (si("sinPrimerContacto")) f.sinPrimerContacto = true;
   const visitaDesde = params.get("visitaDesde");
   const visitaHasta = params.get("visitaHasta");
@@ -147,6 +153,10 @@ export type FilaFiltrable = {
   unidades: readonly { id: string }[];
   paraCerrar: boolean;
   responsableId?: string | null;
+  /** v10 — Los responsables secundarios: también es «suya» para ellos. */
+  secundarioIds?: readonly string[];
+  /** v10 — Venta, Alquiler o Inmobiliaria. */
+  tipo?: string | null;
   /** Inicio — cuándo se le escribió por primera vez (ISO), o null. */
   primerContactoAt?: string | null;
 };
@@ -173,10 +183,13 @@ export function cumpleFiltros(
     if (!ids.some((id) => filtros.edificios!.includes(id))) return false;
   }
   if (!vacio(filtros.unidades) && !f.unidades.some((u) => filtros.unidades!.includes(u.id))) return false;
+  if (!vacio(filtros.tipos) && !filtros.tipos!.includes(f.tipo ?? TIPO_SIN)) return false;
   if (!vacio(filtros.responsables)) {
+    // v10 — Una persona «la tiene» si es la principal o una secundaria.
     const quien = f.responsableId ?? null;
+    const aCargo = [quien, ...(f.secundarioIds ?? [])].filter((x): x is string => Boolean(x));
     const ok = filtros.responsables!.some((r) =>
-      r === RESPONSABLE_SIN ? quien === null : r === RESPONSABLE_YO ? quien !== null && quien === yo : quien === r
+      r === RESPONSABLE_SIN ? quien === null : r === RESPONSABLE_YO ? yo !== null && aCargo.includes(yo) : aCargo.includes(r)
     );
     if (!ok) return false;
   }

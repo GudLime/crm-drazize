@@ -2,6 +2,10 @@
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
 import Link from "next/link";
+import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
+import { useVolver } from "@/components/volver";
+import { NombresResponsables, SelectorResponsables } from "@/components/ventas/selector-responsables";
+import type { Responsables } from "@/lib/responsables-multiples";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import {
@@ -183,6 +187,7 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
   const { id } = useParams<{ id: string }>();
   const voc = useVocabulario();
   const singular = enFrase(voc.singular);
+  const volver = useVolver("/oportunidades");
   const [datos, setDatos] = useState<OportunidadDetalleDto | null>(null);
   /** Los edificios para elegir el interés (también cuando todavía no tiene ninguno). */
   const [catalogo, setCatalogo] = useState<{ id: string; nombre: string; color: string | null; enVenta: boolean }[]>([]);
@@ -308,13 +313,14 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
         {/* Encabezado */}
         <section className={cn(TARJETA, "p-4 sm:p-6")}>
           <div className="flex flex-wrap items-start gap-4">
-            <Link
-              href="/oportunidades"
-              aria-label={`Volver a ${voc.plural}`}
+            <button
+              type="button"
+              onClick={volver}
+              aria-label="Volver"
               className="grid size-10 shrink-0 place-items-center rounded-full border border-border text-text-2 hover:bg-accent hover:text-foreground"
             >
               <ArrowLeft className="size-4" />
-            </Link>
+            </button>
             <div className="grid size-12 shrink-0 place-items-center rounded-full bg-brand-tint text-[15px] font-bold text-brand-ink">
               {iniciales(op.nombre)}
             </div>
@@ -512,6 +518,7 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
                     <ElegirResponsable
                       oportunidadId={op.id}
                       actual={op.responsableIa ? "ia" : op.responsableId}
+                      secundarios={op.secundarioIds ?? []}
                       onCambio={cargar}
                     />
                   </Fila>
@@ -624,19 +631,28 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
   );
 }
 
-/** Solo un admin la asigna; los demás ven el nombre. */
+/** Solo un admin la asigna; los demás ven los nombres. v10 — Principal y secundarios. */
 function ElegirResponsable({
   oportunidadId,
   actual,
+  secundarios,
   onCambio,
 }: {
   oportunidadId: string;
   actual: string | null;
+  secundarios: string[];
   onCambio: () => void | Promise<void>;
 }) {
   const [equipo, setEquipo] = useState<{ userId: string; nombre: string }[] | null>(null);
   const [admin, setAdmin] = useState(false);
   const [agente, setAgente] = useState("Asistente");
+  // Lo elegido se ve al instante; se guarda en segundo plano.
+  const [valor, setValor] = useState<Responsables>({ principal: actual, secundarios });
+  const clave = `${actual}|${secundarios.join(",")}`;
+  useEffect(() => {
+    setValor({ principal: actual, secundarios });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- `clave` resume actual y secundarios
+  }, [clave]);
   useEffect(() => {
     void fetch("/api/oportunidades/responsables")
       .then((r) => (r.ok ? r.json() : { responsables: [] }))
@@ -648,55 +664,22 @@ function ElegirResponsable({
       .catch(() => setEquipo([]));
   }, []);
   if (!equipo) return <SinDato texto="…" />;
-  const inicial = (userId: string) => {
-    if (userId === "ia") {
-      return (
-        <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-soft text-brand-ink">
-          <Sparkles className="size-3" />
-        </span>
-      );
-    }
-    const n = equipo.find((r) => r.userId === userId)?.nombre;
-    return n ? (
-      <span className="grid size-5 shrink-0 place-items-center rounded-full bg-brand-soft text-[10px] font-bold text-brand-ink">
-        {n.trim()[0]?.toUpperCase()}
-      </span>
-    ) : null;
-  };
-  if (!admin) {
-    const nombre = actual === "ia" ? `${agente} (IA)` : equipo.find((r) => r.userId === actual)?.nombre;
-    return nombre ? (
-      <span className="flex items-center gap-2">
-        {actual && inicial(actual)}
-        {nombre}
-      </span>
-    ) : (
-      <SinDato texto="Sin responsable" />
-    );
-  }
+  if (!admin) return <NombresResponsables valor={valor} equipo={equipo} agente={agente} />;
   return (
-    <Select
-      value={actual ?? ""}
-      onValueChange={async (v) => {
+    <SelectorResponsables
+      valor={valor}
+      equipo={equipo}
+      agente={agente}
+      onCambio={async (r) => {
+        setValor(r);
         await fetch(`/api/oportunidades/${oportunidadId}/responsable`, {
           method: "PATCH",
           headers: { "content-type": "application/json" },
-          body: JSON.stringify({ userId: v || null }),
+          body: JSON.stringify({ userId: r.principal, secundarios: r.secundarios }),
         }).catch(() => null);
         await onCambio();
       }}
-      iconoDe={inicial}
-      className="h-7 w-auto min-w-[150px] rounded-full pl-1 pr-2 text-[13px]"
-      aria-label="Responsable"
-    >
-      <option value="">Sin responsable</option>
-      <option value="ia">{agente} (IA)</option>
-      {equipo.map((r) => (
-        <option key={r.userId} value={r.userId}>
-          {r.nombre}
-        </option>
-      ))}
-    </Select>
+    />
   );
 }
 
@@ -1065,7 +1048,8 @@ function Timeline({
   const voc = useVocabulario();
   const [verProximos, setVerProximos] = useState(true);
   const [verHistorial, setVerHistorial] = useState(true);
-  const [aviso, setAviso] = useState<string | null>(null);
+  // v10 — Los avisos van al formato global (arriba, centrado).
+  const avisar = useAvisoGuardado();
   const [error, setError] = useState<string | null>(null);
 
   async function marcar(t: TareaCorta, estado: "listo" | "no_responde") {
@@ -1105,25 +1089,13 @@ function Timeline({
               agenda={agenda}
               onCreada={async (texto) => {
                 setVerProximos(true);
-                setAviso(texto);
+                avisar(texto);
                 await onCambio();
               }}
             />
           </TituloDeBloque>
           {verProximos && (
             <>
-              {aviso && (
-                <p
-                  role="status"
-                  className="mb-2 flex items-start gap-2 rounded-lg bg-success-tint px-3 py-2 text-[12.5px] text-success-text"
-                >
-                  <Check className="mt-0.5 size-3.5 shrink-0" />
-                  <span className="flex-1">{aviso}</span>
-                  <button type="button" onClick={() => setAviso(null)} aria-label="Cerrar aviso">
-                    <X className="size-3.5" />
-                  </button>
-                </p>
-              )}
               {error && <p className="mb-2 text-sm text-danger-text">{error}</p>}
               <SugeridasParaEstaEtapa oportunidadId={oportunidadId} recalcular={recalcular} onCambio={onCambio} />
               {proximos.length === 0 ? (

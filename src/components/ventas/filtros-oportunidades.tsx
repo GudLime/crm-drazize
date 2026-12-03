@@ -7,10 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Menu, MenuItem, MenuSeparador, MenuTitulo } from "@/components/ui/menu";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { cn } from "@/lib/utils";
+import { TIPOS_OPORTUNIDAD } from "@/lib/ventas";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   RESPONSABLE_SIN,
   RESPONSABLE_YO,
+  TIPO_SIN,
   VISTAS_DE_FABRICA,
   vistasDeFabrica,
   filtrosDeLaUrl,
@@ -37,7 +39,7 @@ type Opcion = { value: string; label: string };
 export type Miembro = { userId: string; nombre: string };
 
 type Booleana = "paraCerrar" | "sinPrimerContacto";
-type Propiedad = "edificios" | "origenes" | "estados" | "unidades" | Booleana;
+type Propiedad = "edificios" | "origenes" | "estados" | "unidades" | "tipos" | Booleana;
 /** Los filtros de sí/no: se agregan ya puestos y no tienen opciones. */
 const esBooleana = (p: Propiedad): p is Booleana => p === "paraCerrar" || p === "sinPrimerContacto";
 
@@ -46,6 +48,7 @@ const NOMBRE_PROPIEDAD: Record<Propiedad, string> = {
   origenes: "Origen",
   estados: "Estado",
   unidades: "Unidad",
+  tipos: "Tipo",
   paraCerrar: "Para cerrar",
   sinPrimerContacto: "Sin primer contacto",
 };
@@ -421,10 +424,12 @@ export function BarraDeFiltros({
     origenes: opciones.origenes,
     estados: voc.estados,
     unidades: opciones.unidades,
+    // v10 — Venta, Alquiler o Inmobiliaria.
+    tipos: [...TIPOS_OPORTUNIDAD.map((t) => ({ value: t.value, label: t.label })), { value: TIPO_SIN, label: "Sin tipo" }],
   };
   // 071 — Lo que esta instancia no usa no se ofrece como filtro.
   const existe = (p: Propiedad) =>
-    ((p !== "edificios" && p !== "unidades") || voc.inmobiliario) &&
+    ((p !== "edificios" && p !== "unidades" && p !== "tipos") || voc.inmobiliario) &&
     (p !== "paraCerrar" || voc.cierrePorSinRespuesta);
   const activas = (Object.keys(NOMBRE_PROPIEDAD) as Propiedad[]).filter((p) =>
     esBooleana(p) ? f[p] === true : f[p] !== undefined

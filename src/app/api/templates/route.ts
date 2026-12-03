@@ -6,6 +6,7 @@ import { scoped } from "@/lib/db/tenant";
 import { isTemplateLanguage } from "@/lib/template-languages";
 import {
   createTemplate,
+  leerMapeoGlobal,
   serializeTemplate,
   TemplateError,
   templateErrorStatus,
@@ -20,7 +21,9 @@ export const GET = withAuth(async (session) => {
     .from(schema.template)
     .where(scoped(schema.template.organizationId, session.organizationId))
     .orderBy(desc(schema.template.createdAt));
-  return Response.json({ templates: templates.map(serializeTemplate) });
+  // v10 — Cada número toma lo de la plantilla o, si no lo cambió, el global.
+  const global = await leerMapeoGlobal(session.organizationId);
+  return Response.json({ templates: templates.map((t) => serializeTemplate(t, global)), mapeoGlobal: global });
 });
 
 const createSchema = z.object({
@@ -42,7 +45,7 @@ export const POST = withAdmin(async (session, req: Request) => {
   try {
     const template = await createTemplate(session.organizationId, body.data);
     return Response.json(
-      { template: serializeTemplate(template) },
+      { template: serializeTemplate(template, await leerMapeoGlobal(session.organizationId)) },
       { status: 201 }
     );
   } catch (err) {

@@ -809,6 +809,18 @@ export const template = pgTable(
   ]
 );
 
+/**
+ * 0078 — v10: qué dato del CRM va en cada número ({{1}}, {{2}}…) para todas
+ * las plantillas. Cada plantilla puede cambiar un número (`template.mapeo`).
+ */
+export const templateMapeoGlobal = pgTable("template_mapeo_global", {
+  organizationId: text("organization_id")
+    .primaryKey()
+    .references(() => organization.id, { onDelete: "cascade" }),
+  mapeo: jsonb("mapeo").$type<string[]>().notNull().default([]),
+  updatedAt: timestamp("updated_at").notNull().defaultNow(),
+});
+
 export const agentTestRun = pgTable(
   "agent_test_run",
   {

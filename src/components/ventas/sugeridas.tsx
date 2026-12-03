@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
-import { Sparkles, Undo2, X } from "lucide-react";
+import { Sparkles, X } from "lucide-react";
+import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { Button } from "@/components/ui/button";
 import { IconoTipo } from "@/components/ventas/tareas-client";
 import { useVocabulario } from "@/components/vocabulario";
@@ -44,7 +45,8 @@ export function SugeridasParaEstaEtapa({
 }) {
   const voc = useVocabulario();
   const [dto, setDto] = useState<Dto | null>(null);
-  const [aviso, setAviso] = useState<{ texto: string; tareaId: string } | null>(null);
+  // v10 — El aviso (con «Deshacer») va al formato global, arriba y centrado.
+  const avisar = useAvisoGuardado();
   const [verDescartadas, setVerDescartadas] = useState(false);
   const [ocupada, setOcupada] = useState<string | null>(null);
 
@@ -67,14 +69,13 @@ export function SugeridasParaEstaEtapa({
       return;
     }
     const d = (await r.json()) as { tareaId: string };
-    setAviso({ texto: `${s.titulo} creada ${paraCuando(s.vence)} · quedó en Próximos pasos`, tareaId: d.tareaId });
+    avisar(`${s.titulo} creada ${paraCuando(s.vence)} · quedó en Próximos pasos`, "ok", {
+      accion: { etiqueta: "Deshacer", onClick: () => void deshacer(d.tareaId) },
+    });
     await Promise.all([cargar(), onCambio()]);
   }
 
-  async function deshacer() {
-    if (!aviso) return;
-    const id = aviso.tareaId;
-    setAviso(null);
+  async function deshacer(id: string) {
     await fetch(`/api/tareas/${id}`, { method: "DELETE" }).catch(() => null);
     await Promise.all([cargar(), onCambio()]);
   }
@@ -96,18 +97,10 @@ export function SugeridasParaEstaEtapa({
 
   if (!dto) return null;
   const nada = dto.sugerencias.length === 0;
-  if (nada && !aviso && dto.descartadas.length === 0) return null;
+  if (nada && dto.descartadas.length === 0) return null;
 
   return (
     <div className="mb-3 space-y-2">
-      {aviso && (
-        <p role="status" className="flex items-center gap-2 rounded-lg bg-success-tint px-3 py-2 text-[12.5px] text-success-text">
-          <span className="flex-1">✓ {aviso.texto}</span>
-          <button type="button" onClick={() => void deshacer()} className="inline-flex items-center gap-1 font-semibold hover:underline">
-            <Undo2 className="size-3.5" /> Deshacer
-          </button>
-        </p>
-      )}
       {(!nada || dto.descartadas.length > 0) && (
         <section className="rounded-xl border border-brand-soft bg-gradient-to-b from-brand-tint to-card p-3">
           <header className="mb-2 flex items-center gap-1.5">

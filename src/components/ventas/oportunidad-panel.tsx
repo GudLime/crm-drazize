@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/utils";
 import {
   AMBIENTES,
+  AVISO_PASAR_A_EMPRESA,
   TIPOS_CONTACTO,
   TIPOS_OPORTUNIDAD,
   etiquetaAmbientes,
@@ -109,6 +110,14 @@ export function OportunidadPanel({
   }
 
   async function cambiarTipos(tiposContacto: string[]) {
+    // v10 — Pasar a «De la empresa» borra sus oportunidades: se advierte.
+    if (
+      tiposContacto.includes("propio") &&
+      !(datos?.tiposContacto ?? []).includes("propio") &&
+      !window.confirm(AVISO_PASAR_A_EMPRESA)
+    ) {
+      return;
+    }
     await pedir(`/api/contacts/${contactId}`, {
       method: "PATCH",
       body: JSON.stringify({ tiposContacto }),
