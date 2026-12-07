@@ -10,6 +10,7 @@
     "estados": [
       { "estado": "recibido", "nombre": "Recibido" },
       { "estado": "conoce_informacion", "nombre": "Conoce información" },
+      { "estado": "visito", "nombre": "Preagenda" },
       { "estado": "reservo", "nombre": "Turno confirmado" },
       { "estado": "compro", "nombre": "Asistió" },
       { "estado": "no_calificado", "nombre": "Ausente" },
