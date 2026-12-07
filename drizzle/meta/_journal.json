@@ -554,6 +554,13 @@
       "when": 1795626400000,
       "tag": "0078_responsables_y_variables",
       "breakpoints": true
+    },
+    {
+      "idx": 79,
+      "version": "7",
+      "when": 1795637200000,
+      "tag": "0079_turnos_agenda",
+      "breakpoints": true
     }
   ]
 }

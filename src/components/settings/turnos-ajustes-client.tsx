@@ -9,6 +9,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
+import { HorariosFijos, type Grilla } from "./horarios-fijos";
 
 /**
  * 072 — Configuración → Turnos: los datos del consultorio (que también lee el
@@ -19,7 +20,17 @@ import { Textarea } from "@/components/ui/textarea";
 type Franja = { start: string; end: string };
 type Dia = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
 type Horario = Partial<Record<Dia, Franja[]>>;
-type Profesional = { id: string | null; nombre: string; especialidad: string | null; horario: Horario; activo: boolean };
+type Profesional = {
+  id: string | null;
+  nombre: string;
+  especialidad: string | null;
+  horario: Horario;
+  /** v11 — null = el paso del consultorio. */
+  pasoMinutos: number | null;
+  /** v11 — Por día; los tipos por nombre. */
+  grilla: Grilla;
+  activo: boolean;
+};
 type Tipo = {
   id: string | null;
   nombre: string;
@@ -28,6 +39,8 @@ type Tipo = {
   porDefecto: boolean;
   /** Por nombre de profesional; vacío = todos. */
   profesionales: string[];
+  /** v11 — Duración con un profesional en particular, por nombre. */
+  duraciones: Record<string, number>;
 };
 type Ajustes = {
   zonaHoraria: string;
@@ -39,6 +52,7 @@ type Ajustes = {
   coberturas: string | null;
   edades: string | null;
   politicaCancelacion: string | null;
+  agenteEnPreagenda: boolean;
 };
 type Config = { ajustes: Ajustes; profesionales: Profesional[]; tipos: Tipo[] };
 
@@ -59,6 +73,15 @@ const TEXTOS: { clave: "direccion" | "comoLlegar" | "coberturas" | "edades" | "p
   { clave: "edades", label: "Edades que atienden", ayuda: "De 4 a 90 años" },
   { clave: "politicaCancelacion", label: "Política de cancelación", ayuda: "Avisar con 24 horas de anticipación", largo: true },
 ];
+
+function cambiarTipoEnGrilla(g: Grilla, anterior: string, nuevo: string | null): Grilla {
+  return Object.fromEntries(
+    Object.entries(g).map(([dia, lista]) => [
+      dia,
+      (lista ?? []).map((h) => ({ ...h, tipos: h.tipos.flatMap((t) => (t === anterior ? (nuevo ? [nuevo] : []) : [t])) })),
+    ])
+  ) as Grilla;
+}
 
 function aPesos(centavos: number | null): string {
   return centavos === null ? "" : String(centavos / 100);
@@ -90,7 +113,16 @@ export function TurnosAjustesClient() {
   };
   const profesional = (i: number, cambio: Partial<Profesional>) =>
     setConfig({ ...c, profesionales: c.profesionales.map((p, j) => (j === i ? { ...p, ...cambio } : p)) });
-  const tipo = (i: number, cambio: Partial<Tipo>) => setConfig({ ...c, tipos: c.tipos.map((t, j) => (j === i ? { ...t, ...cambio } : t)) });
+  const tipo = (i: number, cambio: Partial<Tipo>) => {
+    const anterior = c.tipos[i]!.nombre;
+    const renombra = cambio.nombre !== undefined && cambio.nombre !== anterior;
+    setConfig({
+      ...c,
+      tipos: c.tipos.map((t, j) => (j === i ? { ...t, ...cambio } : t)),
+      // Los horarios fijos nombran tipos: el cambio de nombre los sigue.
+      profesionales: renombra ? c.profesionales.map((p) => ({ ...p, grilla: cambiarTipoEnGrilla(p.grilla, anterior, cambio.nombre!) })) : c.profesionales,
+    });
+  };
 
   function renombrarProfesional(i: number, nombre: string) {
     const anterior = c.profesionales[i]!.nombre;
@@ -98,7 +130,11 @@ export function TurnosAjustesClient() {
       ...c,
       profesionales: c.profesionales.map((p, j) => (j === i ? { ...p, nombre } : p)),
       // Los tipos lo nombran: el cambio los sigue.
-      tipos: c.tipos.map((t) => ({ ...t, profesionales: t.profesionales.map((n) => (n === anterior ? nombre : n)) })),
+      tipos: c.tipos.map((t) => ({
+        ...t,
+        profesionales: t.profesionales.map((n) => (n === anterior ? nombre : n)),
+        duraciones: Object.fromEntries(Object.entries(t.duraciones).map(([n, m]) => [n === anterior ? nombre : n, m])),
+      })),
     });
   }
 
@@ -198,6 +234,18 @@ export function TurnosAjustesClient() {
             <Label htmlFor="aj-zona">Zona horaria</Label>
             <Input id="aj-zona" className="w-72" disabled={!puedeEditar} value={c.ajustes.zonaHoraria} onChange={(e) => ajuste("zonaHoraria", e.target.value)} />
           </div>
+          <div className="flex items-start gap-3 text-sm">
+            <Switch
+              checked={c.ajustes.agenteEnPreagenda}
+              disabled={!puedeEditar}
+              onCheckedChange={(v) => ajuste("agenteEnPreagenda", v)}
+              label="Los turnos del agente quedan en Preagenda"
+            />
+            <span>
+              Los turnos que da el agente quedan en Preagenda
+              <span className="block text-[12.5px] text-text-3">Alguien del equipo los confirma desde la agenda. El agente le avisa al paciente que falta la confirmación.</span>
+            </span>
+          </div>
         </CardContent>
       </Card>
 
@@ -264,10 +312,50 @@ export function TurnosAjustesClient() {
                   );
                 })}
               </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <Label htmlFor={`pro-paso-${i}`}>Un turno empieza cada</Label>
+                <Input
+                  id={`pro-paso-${i}`}
+                  type="number"
+                  min={5}
+                  step={5}
+                  className="w-24"
+                  placeholder={String(c.ajustes.pasoMinutos)}
+                  disabled={!puedeEditar}
+                  value={p.pasoMinutos ?? ""}
+                  onChange={(e) => {
+                    const n = Number.parseInt(e.target.value, 10);
+                    profesional(i, { pasoMinutos: Number.isFinite(n) && n > 0 ? n : null });
+                  }}
+                />
+                minutos
+                <span className="text-[12.5px] text-text-3">Vacío, el del consultorio.</span>
+              </div>
+              <details className="rounded-lg border px-3 py-2" open={Object.keys(p.grilla).length > 0}>
+                <summary className="cursor-pointer text-sm font-medium">Horarios fijos (opcional)</summary>
+                <p className="mt-1.5 text-[12.5px] text-text-3">
+                  Un día con horarios fijos manda sobre sus franjas: los turnos de ese día solo empiezan en esos horarios. Cada horario puede admitir solo
+                  algunos tipos de consulta, como la primera vez.
+                </p>
+                <div className="mt-2">
+                  <HorariosFijos
+                    dias={DIAS}
+                    grilla={p.grilla}
+                    tipos={c.tipos.filter((t) => t.nombre.trim() && (!t.profesionales.length || t.profesionales.includes(p.nombre))).map((t) => t.nombre)}
+                    disabled={!puedeEditar}
+                    onChange={(grilla) => profesional(i, { grilla })}
+                  />
+                </div>
+              </details>
             </div>
           ))}
           {puedeEditar && (
-            <Button variant="outline" onClick={() => setConfig({ ...c, profesionales: [...c.profesionales, { id: null, nombre: "", especialidad: null, horario: {}, activo: true }] })}>
+            <Button
+              variant="outline"
+              onClick={() =>
+                setConfig({ ...c, profesionales: [...c.profesionales, { id: null, nombre: "", especialidad: null, horario: {}, pasoMinutos: null, grilla: {}, activo: true }] })
+              }
+            >
               <Plus className="size-4" /> Agregar profesional
             </Button>
           )}
@@ -336,8 +424,49 @@ export function TurnosAjustesClient() {
                 />
                 Por defecto
               </label>
+              {c.profesionales.filter((p) => p.nombre.trim() && (!t.profesionales.length || t.profesionales.includes(p.nombre))).length > 1 && (
+                <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <span className="text-text-2">Duración con cada uno:</span>
+                  {c.profesionales
+                    .filter((p) => p.nombre.trim() && (!t.profesionales.length || t.profesionales.includes(p.nombre)))
+                    .map((p) => (
+                      <label key={p.nombre} className="inline-flex items-center gap-1.5">
+                        {p.nombre}
+                        <Input
+                          type="number"
+                          min={5}
+                          step={5}
+                          className="w-20"
+                          aria-label={`Minutos de ${t.nombre || "este tipo"} con ${p.nombre}`}
+                          placeholder={String(t.duracionMinutos)}
+                          disabled={!puedeEditar}
+                          value={t.duraciones[p.nombre] ?? ""}
+                          onChange={(e) => {
+                            const n = Number.parseInt(e.target.value, 10);
+                            const duraciones = { ...t.duraciones };
+                            if (Number.isFinite(n) && n > 0) duraciones[p.nombre] = n;
+                            else delete duraciones[p.nombre];
+                            tipo(i, { duraciones });
+                          }}
+                        />
+                        min
+                      </label>
+                    ))}
+                </div>
+              )}
               {puedeEditar && (
-                <Button variant="ghost" size="icon" aria-label={`Sacar ${t.nombre || "este tipo"}`} onClick={() => setConfig({ ...c, tipos: c.tipos.filter((_, j) => j !== i) })}>
+                <Button
+                  variant="ghost"
+                  size="icon"
+                  aria-label={`Sacar ${t.nombre || "este tipo"}`}
+                  onClick={() =>
+                    setConfig({
+                      ...c,
+                      tipos: c.tipos.filter((_, j) => j !== i),
+                      profesionales: c.profesionales.map((p) => ({ ...p, grilla: cambiarTipoEnGrilla(p.grilla, t.nombre, null) })),
+                    })
+                  }
+                >
                   <Trash2 className="size-4" />
                 </Button>
               )}
@@ -349,7 +478,10 @@ export function TurnosAjustesClient() {
               onClick={() =>
                 setConfig({
                   ...c,
-                  tipos: [...c.tipos, { id: null, nombre: "", duracionMinutos: 30, honorarioCentavos: null, porDefecto: c.tipos.length === 0, profesionales: [] }],
+                  tipos: [
+                    ...c.tipos,
+                    { id: null, nombre: "", duracionMinutos: 30, honorarioCentavos: null, porDefecto: c.tipos.length === 0, profesionales: [], duraciones: {} },
+                  ],
                 })
               }
             >

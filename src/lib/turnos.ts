@@ -6,7 +6,7 @@
  * (`tests/unit/turnos.test.ts`).
  */
 
-import type { HorarioSemanal } from "@/lib/db/turnos-tables";
+import type { GrillaSemanal, HorarioFijo, HorarioSemanal } from "@/lib/db/turnos-tables";
 import { enumerar, fechaLarga, tramosDeDias } from "@/lib/reservas-agente";
 import {
   WEEKDAYS,
@@ -18,13 +18,29 @@ import {
   type WeekdayKey,
 } from "@/lib/time/slots";
 
-export type { HorarioSemanal };
+export type { GrillaSemanal, HorarioFijo, HorarioSemanal };
 
 /** Lo que ocupa un rato: un turno o un bloqueo, instantes ISO en UTC. */
 export type Rato = { desde: string; hasta: string };
 
+const pisa = (a: Rato, b: Rato) => Date.parse(a.desde) < Date.parse(b.hasta) && Date.parse(b.desde) < Date.parse(a.hasta);
+
 export type ProfesionalBase = { id: string; nombre: string; activo: boolean; orden: number };
-export type TipoBase = { id: string; nombre: string; duracionMinutos: number; porDefecto: boolean; profesionales: string[] };
+export type TipoBase = {
+  id: string;
+  nombre: string;
+  duracionMinutos: number;
+  porDefecto: boolean;
+  profesionales: string[];
+  /** v11 — Duración con un profesional en particular; el resto usa `duracionMinutos`. */
+  duraciones?: Record<string, number>;
+};
+
+/** v11 — Lo que dura un tipo con un profesional: la suya si la tiene, si no la del tipo. */
+export function duracionCon(tipo: Pick<TipoBase, "duracionMinutos" | "duraciones">, profesionalId: string): number {
+  const propia = tipo.duraciones?.[profesionalId];
+  return typeof propia === "number" && propia > 0 ? propia : tipo.duracionMinutos;
+}
 
 // ─── Horario semanal ────────────────────────────────────────────────────
 
@@ -87,6 +103,140 @@ const NOMBRE_DIA: Record<WeekdayKey, string> = {
   sun: "Domingo",
 };
 
+// ─── Horarios fijos (v11) ───────────────────────────────────────────────
+
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+const aMinutos = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+
+/**
+ * Deja solo horarios fijos válidos («HH:MM», de 5 a 480 minutos, sin pisarse
+ * dentro del mismo día), en orden. Un día sin horarios no queda en la grilla.
+ */
+export function normalizarGrilla(raw: unknown): GrillaSemanal {
+  const out: GrillaSemanal = {};
+  if (!raw || typeof raw !== "object") return out;
+  for (const dia of WEEKDAYS) {
+    const lista = (raw as Record<string, unknown>)[dia];
+    if (!Array.isArray(lista)) continue;
+    const validos = lista
+      .filter((h): h is HorarioFijo => {
+        if (!h || typeof h !== "object") return false;
+        const x = h as Partial<HorarioFijo>;
+        return typeof x.hora === "string" && HHMM.test(x.hora) && Number.isInteger(x.minutos) && x.minutos! >= 5 && x.minutos! <= 480;
+      })
+      .map((h) => ({
+        hora: h.hora,
+        minutos: h.minutos,
+        tipos: Array.isArray(h.tipos) ? [...new Set(h.tipos.filter((t): t is string => typeof t === "string" && t.length > 0))] : [],
+      }))
+      .sort((a, b) => a.hora.localeCompare(b.hora));
+    const limpios: HorarioFijo[] = [];
+    for (const h of validos) {
+      const previo = limpios.at(-1);
+      if (previo && aMinutos(h.hora) < aMinutos(previo.hora) + previo.minutos) continue;
+      if (aMinutos(h.hora) + h.minutos > 24 * 60) continue;
+      limpios.push(h);
+    }
+    if (limpios.length) out[dia] = limpios;
+  }
+  return out;
+}
+
+/** Problemas de una grilla cargada a mano, para avisarlos en vez de descartarlos callado. */
+export function problemasDeGrilla(raw: unknown): string[] {
+  if (raw === null || raw === undefined) return [];
+  if (typeof raw !== "object") return ["Los horarios fijos tienen que ser un objeto por día"];
+  const problemas: string[] = [];
+  for (const dia of WEEKDAYS) {
+    const lista = (raw as Record<string, unknown>)[dia];
+    if (lista === undefined) continue;
+    if (!Array.isArray(lista)) {
+      problemas.push(`${NOMBRE_DIA[dia]}: tiene que ser una lista de horarios`);
+      continue;
+    }
+    const ordenados: { hora: string; minutos: number }[] = [];
+    for (const h of lista) {
+      const x = (h ?? {}) as Partial<HorarioFijo>;
+      if (typeof x.hora !== "string" || !HHMM.test(x.hora)) problemas.push(`${NOMBRE_DIA[dia]}: un horario no es una hora válida (HH:MM)`);
+      else if (!Number.isInteger(x.minutos) || x.minutos! < 5 || x.minutos! > 480) problemas.push(`${NOMBRE_DIA[dia]} ${x.hora}: la duración va de 5 a 480 minutos`);
+      else ordenados.push({ hora: x.hora, minutos: x.minutos! });
+    }
+    ordenados.sort((a, b) => a.hora.localeCompare(b.hora));
+    for (let i = 1; i < ordenados.length; i++) {
+      const prev = ordenados[i - 1]!;
+      if (aMinutos(ordenados[i]!.hora) < aMinutos(prev.hora) + prev.minutos) {
+        problemas.push(`${NOMBRE_DIA[dia]}: ${quitarCeroHora(prev.hora)} y ${quitarCeroHora(ordenados[i]!.hora)} se pisan`);
+      }
+    }
+  }
+  return problemas;
+}
+
+const quitarCeroHora = (h: string) => h.replace(/^0/, "");
+
+/** Cómo se dan los turnos de un profesional: su horario, su grilla (si tiene) y su paso. */
+export type AgendaDe = { horario: HorarioSemanal; grilla?: GrillaSemanal | null; pasoMinutos: number };
+
+/** Un lugar de la agenda de un día: un horario fijo o un tramo del paso. Instantes ISO en UTC. */
+export type Celda = { inicio: string; minutos: number; tipos: string[] };
+
+/**
+ * Los lugares de un día, en orden: los horarios fijos si ese día tiene, si no
+ * cada `pasoMinutos` dentro de cada franja (solo tramos enteros). Es la
+ * capacidad del día y lo que la grilla muestra como huecos.
+ */
+export function celdasDelDia(input: { fecha: string; agenda: AgendaDe; zona: string }): Celda[] {
+  const dia = weekdayKeyOf(input.fecha, input.zona);
+  if (!dia) return [];
+  const fijos = input.agenda.grilla?.[dia];
+  if (fijos?.length) {
+    return fijos.flatMap((h) => {
+      const inicio = zonedWallClockToUtc(input.fecha, h.hora, input.zona);
+      return inicio ? [{ inicio: inicio.toISOString(), minutos: h.minutos, tipos: h.tipos }] : [];
+    });
+  }
+  const paso = input.agenda.pasoMinutos;
+  if (paso <= 0) return [];
+  const out: Celda[] = [];
+  for (const f of input.agenda.horario[dia] ?? []) {
+    const desde = zonedWallClockToUtc(input.fecha, f.start, input.zona);
+    const hasta = zonedWallClockToUtc(input.fecha, f.end, input.zona);
+    if (!desde || !hasta) continue;
+    for (let t = desde.getTime(), guarda = 0; t + paso * 60_000 <= hasta.getTime() && guarda < 1000; t += paso * 60_000, guarda++) {
+      out.push({ inicio: new Date(t).toISOString(), minutos: paso, tipos: [] });
+    }
+  }
+  return out;
+}
+
+/** ¿Ese día manda la grilla de horarios fijos? */
+export function usaGrilla(agenda: AgendaDe, fecha: string, zona: string): boolean {
+  const dia = weekdayKeyOf(fecha, zona);
+  return Boolean(dia && agenda.grilla?.[dia]?.length);
+}
+
+/** Los tramos continuos que cubren las celdas (dos celdas pegadas son un solo tramo). */
+function tramosDe(celdas: readonly Celda[]): Rato[] {
+  const tramos: { desde: number; hasta: number }[] = [];
+  for (const c of [...celdas].sort((a, b) => Date.parse(a.inicio) - Date.parse(b.inicio))) {
+    const desde = Date.parse(c.inicio);
+    const hasta = desde + c.minutos * 60_000;
+    const ultimo = tramos.at(-1);
+    if (ultimo && desde <= ultimo.hasta) ultimo.hasta = Math.max(ultimo.hasta, hasta);
+    else tramos.push({ desde, hasta });
+  }
+  return tramos.map((t) => ({ desde: new Date(t.desde).toISOString(), hasta: new Date(t.hasta).toISOString() }));
+}
+
+/** Las celdas que no pisan nada ocupado (y, si se pide, que empiezan después de `minimo`). */
+export function celdasLibres(celdas: readonly Celda[], ocupados: readonly Rato[], minimo?: Date): Celda[] {
+  return celdas.filter((c) => {
+    if (minimo && Date.parse(c.inicio) < minimo.getTime()) return false;
+    const rato = { desde: c.inicio, hasta: new Date(Date.parse(c.inicio) + c.minutos * 60_000).toISOString() };
+    return !ocupados.some((o) => pisa(rato, o));
+  });
+}
+
 // ─── Inicios posibles ───────────────────────────────────────────────────
 
 /**
@@ -100,9 +250,25 @@ export function iniciosDelDia(input: {
   zona: string;
   pasoMinutos: number;
   duracionMinutos: number;
+  /** v11 — Con horarios fijos ese día, se empieza solo en uno que admita el tipo y el turno entero tiene que caer dentro de horarios fijos seguidos. */
+  grilla?: GrillaSemanal | null;
+  tipoId?: string | null;
 }): string[] {
   const dia = weekdayKeyOf(input.fecha, input.zona);
-  if (!dia || input.pasoMinutos <= 0 || input.duracionMinutos <= 0) return [];
+  if (!dia || input.duracionMinutos <= 0) return [];
+  if (input.grilla?.[dia]?.length) {
+    const celdas = celdasDelDia({ fecha: input.fecha, agenda: { horario: input.horario, grilla: input.grilla, pasoMinutos: input.pasoMinutos }, zona: input.zona });
+    const tramos = tramosDe(celdas);
+    const dur = input.duracionMinutos * 60_000;
+    return celdas
+      .filter((c) => !c.tipos.length || (input.tipoId ? c.tipos.includes(input.tipoId) : false))
+      .filter((c) => {
+        const desde = Date.parse(c.inicio);
+        return tramos.some((t) => desde >= Date.parse(t.desde) && desde + dur <= Date.parse(t.hasta));
+      })
+      .map((c) => c.inicio);
+  }
+  if (input.pasoMinutos <= 0) return [];
   const out: string[] = [];
   for (const f of input.horario[dia] ?? []) {
     const desde = zonedWallClockToUtc(input.fecha, f.start, input.zona);
@@ -119,7 +285,6 @@ export function iniciosDelDia(input: {
   return out;
 }
 
-const pisa = (a: Rato, b: Rato) => Date.parse(a.desde) < Date.parse(b.hasta) && Date.parse(b.desde) < Date.parse(a.hasta);
 
 /**
  * Los inicios libres de un profesional entre `desdeFecha` y `hastaFecha`
@@ -134,6 +299,8 @@ export function iniciosLibres(input: {
   zona: string;
   pasoMinutos: number;
   duracionMinutos: number;
+  grilla?: GrillaSemanal | null;
+  tipoId?: string | null;
   ahora: Date;
   avisoMinutos: number;
   ocupados: readonly Rato[];
@@ -342,7 +509,13 @@ export type DatosTurnosParaAgente = {
     avisoMinutos: number;
   };
   profesionales: readonly { id: string; nombre: string; especialidad: string | null; horario: HorarioSemanal; activo: boolean }[];
-  tipos: readonly { nombre: string; duracionMinutos: number; honorarioCentavos: number | null; profesionales: string[] }[];
+  tipos: readonly {
+    nombre: string;
+    duracionMinutos: number;
+    honorarioCentavos: number | null;
+    profesionales: string[];
+    duraciones?: Record<string, number>;
+  }[];
   /** Bloqueos que caen dentro de la anticipación, ya con la fecha del consultorio. */
   ausencias?: readonly { profesional: string | null; desdeFecha: string; hastaFecha: string; motivo: string | null }[];
 };
@@ -369,11 +542,19 @@ export function textoDeTurnosParaAgente(d: DatosTurnosParaAgente): string {
   }
   const nombreDe = new Map(d.profesionales.map((p) => [p.id, p.nombre]));
   for (const t of d.tipos) {
-    const partes = [`dura ${t.duracionMinutos} minutos`];
+    const quienes = t.profesionales.map((id) => nombreDe.get(id)).filter((n): n is string => Boolean(n));
+    // v11 — Si dura distinto según el profesional, se dice con cada uno.
+    const conQuien = activos.filter((p) => !t.profesionales.length || t.profesionales.includes(p.id));
+    const duraciones = conQuien.map((p) => ({ nombre: p.nombre, minutos: duracionCon(t, p.id) }));
+    const distintas = new Set(duraciones.map((x) => x.minutos)).size > 1;
+    const partes = [
+      distintas
+        ? `dura ${enumerar(duraciones.map((x) => `${x.minutos} minutos con ${x.nombre}`))}`
+        : `dura ${duraciones[0]?.minutos ?? t.duracionMinutos} minutos`,
+    ];
     const plata = honorarioEnTexto(t.honorarioCentavos);
     if (plata) partes.push(`cuesta ${plata}`);
-    const quienes = t.profesionales.map((id) => nombreDe.get(id)).filter((n): n is string => Boolean(n));
-    if (quienes.length && quienes.length < activos.length) partes.push(`la da ${enumerar(quienes)}`);
+    if (!distintas && quienes.length && quienes.length < activos.length) partes.push(`la da ${enumerar(quienes)}`);
     lineas.push(`${t.nombre} en el consultorio: ${enumerar(partes)}.`);
   }
   if (a.coberturas?.trim()) lineas.push(`Coberturas del consultorio: ${a.coberturas.trim()}`);
@@ -405,8 +586,13 @@ export const INSTRUCCIONES_TURNOS = `
 7. Cuando la persona pregunta por el consultorio (horarios, dirección, costos) o empieza a pedir un turno, movela a la etapa siguiente que te ofrece el CRM.
 `.trim();
 
-export function conInstruccionesTurnos(instrucciones: string | null): string {
-  return instrucciones?.trim() ? `${instrucciones.trim()}\n\n${INSTRUCCIONES_TURNOS}` : INSTRUCCIONES_TURNOS;
+/** v11 — Con los turnos del agente en Preagenda, el paciente tiene que saber que todavía falta la confirmación. */
+export const REGLA_PREAGENDA =
+  "8. El turno que reservás queda pendiente: alguien del equipo lo confirma. Decíselo a la persona y no le digas que ya está confirmado.";
+
+export function conInstruccionesTurnos(instrucciones: string | null, opciones: { preagenda?: boolean } = {}): string {
+  const reglas = opciones.preagenda ? `${INSTRUCCIONES_TURNOS}\n${REGLA_PREAGENDA}` : INSTRUCCIONES_TURNOS;
+  return instrucciones?.trim() ? `${instrucciones.trim()}\n\n${reglas}` : reglas;
 }
 
 /** Del día de la semana (0 = domingo) a la clave del horario. */

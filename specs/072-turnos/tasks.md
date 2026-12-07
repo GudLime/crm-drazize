@@ -8,3 +8,12 @@
 - [x] T6 Pantallas: `/turnos` (en el menú, «Agenda»: el consultorio ya llama «Turnos» a sus oportunidades) y Ajustes → Turnos; menú y secciones de Ajustes.
 - [x] T7 `scripts/e2e-turnos.mjs`: sin doctor, con doctor, duraciones distintas, carrera por el mismo hueco, no ofrecido, bloqueo, Asistió, Laboratorio, mover por el bot. Bandera apagada: 404 y la agenda igual.
 - [x] T8 Gate: `pnpm typecheck && pnpm lint && pnpm build && pnpm test`.
+
+## v11 — La agenda en grilla
+
+- [x] T9 Migración `0079_turnos_agenda`: horarios fijos y paso por profesional, duraciones por profesional, sobreturno y Preagenda del agente.
+- [x] T10 Lo puro: `celdasDelDia`, `celdasLibres`, `iniciosDelDia` con horarios fijos, `duracionCon`, texto del agente con la duración de cada uno, regla 8 de Preagenda. Tests en `tests/unit/turnos-grilla.test.ts`.
+- [x] T11 Servicio y rutas: `/api/turnos/semana`, `/api/turnos/mes`, `/api/turnos/proximos`, `/api/turnos/[id]/estado`; alta con sobreturno, duración del rango y origen.
+- [x] T12 Pantallas: `components/turnos/agenda*.tsx` (Día con clic y arrastre, Semana, Mes, ventanas) y Configuración → Turnos (paso propio, horarios fijos, duración con cada uno, Preagenda).
+- [x] T13 `scripts/e2e-agenda.mjs` en verde y `scripts/e2e-turnos.mjs` sigue en verde.
+

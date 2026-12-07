@@ -1,10 +1,11 @@
 import { notFound } from "next/navigation";
-import { TurnosDelDia } from "@/components/turnos/turnos-del-dia";
+import { Suspense } from "react";
+import { Agenda } from "@/components/turnos/agenda";
 import { turnosEnabled } from "@/server/turnos/flag";
 
 export const dynamic = "force-dynamic";
 
-/** 072 — La agenda del consultorio: los turnos del día por profesional. Sin la bandera, no existe. */
+/** 072 — La agenda del consultorio: Día, Semana, Mes y Lista (v11). Sin la bandera, no existe. */
 export default function TurnosPage() {
   if (!turnosEnabled()) notFound();
   return (
@@ -13,7 +14,9 @@ export default function TurnosPage() {
         <h2 className="text-[17px] font-bold tracking-tight">Agenda</h2>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
-        <TurnosDelDia />
+        <Suspense fallback={<p className="text-sm text-text-3">Cargando…</p>}>
+          <Agenda />
+        </Suspense>
       </div>
     </div>
   );

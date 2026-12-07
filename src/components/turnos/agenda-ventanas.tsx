@@ -1,0 +1,605 @@
+"use client";
+
+import { ExternalLink } from "lucide-react";
+import Link from "next/link";
+import { useState } from "react";
+import { ElegirContacto, type ContactoElegido } from "@/components/reservas/elegir-contacto";
+import { Button, buttonVariants } from "@/components/ui/button";
+import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
+import { Input } from "@/components/ui/input";
+import { Select } from "@/components/ui/select";
+import { Ventana } from "@/components/ui/ventana";
+import { Campo } from "@/components/ventas/ui";
+import { useVocabulario } from "@/components/vocabulario";
+import { formatearTelefono } from "@/lib/telefono-formato";
+import { nombreEstado } from "@/lib/vocabulario";
+import { cn } from "@/lib/utils";
+import {
+  aHora,
+  aHoraInput,
+  conMayuscula,
+  duracionCon,
+  enZona,
+  estiloDeTurno,
+  fechaLarga,
+  instante,
+  mensajeDe,
+  PREAGENDA,
+  colorDe,
+  tiposDe,
+  type BloqueoDia,
+  type Tipo,
+  type TurnoDia,
+} from "./agenda-comun";
+
+/**
+ * v11 — Las ventanas de la agenda: el detalle de un turno (Confirmar,
+ * Asistió, Ausente, Deshacer, Reprogramar y Cancelar), el alta de un turno o
+ * de un bloqueo desde la grilla y el detalle de un bloqueo.
+ */
+
+export type ProfesionalCorto = {
+  id: string;
+  nombre: string;
+  activo: boolean;
+  orden: number;
+};
+
+const pildora = (on: boolean) =>
+  cn(
+    "min-h-10 rounded-full border px-3.5 text-[13.5px] font-medium transition-colors",
+    on ? "border-foreground bg-foreground text-background" : "border-border-strong bg-card hover:border-foreground",
+  );
+
+// ─── Detalle de un turno ────────────────────────────────────────────────
+
+export function DetalleTurno({
+  turno,
+  fecha,
+  zona,
+  profesionales,
+  onCerrar,
+  onCambio,
+}: {
+  turno: TurnoDia;
+  fecha: string;
+  zona: string;
+  profesionales: readonly ProfesionalCorto[];
+  onCerrar: () => void;
+  onCambio: () => Promise<void> | void;
+}) {
+  const voc = useVocabulario();
+  const avisar = useAvisoGuardado();
+  const [reprogramar, setReprogramar] = useState<{
+    fecha: string;
+    hora: string;
+    profesionalId: string;
+  } | null>(null);
+  const [cancelando, setCancelando] = useState(false);
+  const [enviando, setEnviando] = useState(false);
+  const p = profesionales.find((x) => x.id === turno.profesionalId);
+  const color = colorDe(p?.orden ?? 0);
+  const fin = turno.desde + turno.duracionMinutos;
+  const abierto = PREAGENDA.has(turno.estado) || turno.estado === "reservo";
+
+  async function accion(a: "confirmar" | "asistio" | "ausente" | "cancelar" | "deshacer", hecho: string) {
+    setEnviando(true);
+    const res = await fetch(`/api/turnos/${turno.id}/estado`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accion: a }),
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) {
+      avisar(await mensajeDe(res, "No se pudo cambiar el turno"), "error");
+      return;
+    }
+    avisar(`${turno.nombre}: ${hecho}`);
+    onCerrar();
+    await onCambio();
+  }
+
+  async function guardarReprogramacion() {
+    if (!reprogramar) return;
+    const [h, m] = reprogramar.hora.split(":").map(Number);
+    if (h === undefined || m === undefined || Number.isNaN(h) || Number.isNaN(m)) return;
+    setEnviando(true);
+    const res = await fetch(`/api/turnos/${turno.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        inicio: instante(reprogramar.fecha, h * 60 + m, zona),
+        profesionalId: reprogramar.profesionalId,
+      }),
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) {
+      avisar(await mensajeDe(res, "No se pudo reprogramar"), "error");
+      return;
+    }
+    avisar(`${turno.nombre}: reprogramado`);
+    onCerrar();
+    await onCambio();
+  }
+
+  const chip = estiloDeTurno(turno.estado, color);
+  return (
+    <Ventana
+      titulo={turno.nombre}
+      detalle={`${conMayuscula(fechaLarga(fecha))} · ${aHora(turno.desde)} a ${aHora(fin)}`}
+      accion={
+        <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-bold" style={chip}>
+          {nombreEstado(voc, turno.estado)}
+        </span>
+      }
+      onCerrar={onCerrar}
+    >
+      <div className="space-y-4">
+        <dl className="grid grid-cols-[auto_1fr] gap-x-4 gap-y-1.5 text-sm">
+          <dt className="text-text-3">Doctor</dt>
+          <dd>{p?.nombre ?? "—"}</dd>
+          <dt className="text-text-3">Tipo</dt>
+          <dd>
+            {turno.tipoNombre}
+            {turno.sobreturno ? " · sobreturno" : ""}
+          </dd>
+          <dt className="text-text-3">Teléfono</dt>
+          <dd>{turno.telefono ? formatearTelefono(turno.telefono) : "—"}</dd>
+          <dt className="text-text-3">Origen</dt>
+          <dd>{turno.origen ?? (turno.canal === "whatsapp" ? "WhatsApp" : "—")}</dd>
+          {turno.notas && (
+            <>
+              <dt className="text-text-3">Nota</dt>
+              <dd>{turno.notas}</dd>
+            </>
+          )}
+        </dl>
+
+        {reprogramar ? (
+          <div className="space-y-3 rounded-lg border p-3">
+            <div className="grid grid-cols-2 gap-2">
+              <Campo label="Fecha">
+                <Input type="date" value={reprogramar.fecha} onChange={(e) => setReprogramar({ ...reprogramar, fecha: e.target.value })} />
+              </Campo>
+              <Campo label="Hora">
+                <Input
+                  type="time"
+                  step={300}
+                  value={reprogramar.hora}
+                  onChange={(e) => setReprogramar({ ...reprogramar, hora: e.target.value })}
+                />
+              </Campo>
+            </div>
+            <Campo label="Doctor">
+              <Select value={reprogramar.profesionalId} onValueChange={(v) => setReprogramar({ ...reprogramar, profesionalId: v })}>
+                {profesionales.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nombre}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+            <p className="text-[12.5px] text-text-3">
+              Se puede mover fuera del horario de atención, pero nunca encima de otro turno o de un bloqueo.
+            </p>
+            <div className="flex gap-2">
+              <Button onClick={() => void guardarReprogramacion()} disabled={enviando}>
+                {enviando ? "Guardando…" : "Guardar"}
+              </Button>
+              <Button variant="ghost" onClick={() => setReprogramar(null)}>
+                Volver
+              </Button>
+            </div>
+          </div>
+        ) : cancelando ? (
+          <div className="space-y-3 rounded-lg border border-danger-soft bg-danger-tint p-3">
+            <p className="text-sm">El horario queda libre y el turno deja de verse en la agenda.</p>
+            <div className="flex gap-2">
+              <Button variant="destructive" onClick={() => void accion("cancelar", "turno cancelado")} disabled={enviando}>
+                Sí, cancelar el turno
+              </Button>
+              <Button variant="ghost" onClick={() => setCancelando(false)}>
+                Volver
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-2">
+            {PREAGENDA.has(turno.estado) && (
+              <Button onClick={() => void accion("confirmar", "confirmado")} disabled={enviando}>
+                Confirmar
+              </Button>
+            )}
+            {abierto && (
+              <>
+                <Button
+                  onClick={() => void accion("asistio", nombreEstado(voc, "compro"))}
+                  disabled={enviando}
+                  style={{ background: "var(--success)", color: "#fff" }}
+                >
+                  {nombreEstado(voc, "compro")}
+                </Button>
+                <Button variant="outline" onClick={() => void accion("ausente", nombreEstado(voc, "no_calificado"))} disabled={enviando}>
+                  {nombreEstado(voc, "no_calificado")}
+                </Button>
+                <Button
+                  variant="outline"
+                  onClick={() =>
+                    setReprogramar({
+                      fecha,
+                      hora: aHoraInput(turno.desde),
+                      profesionalId: turno.profesionalId,
+                    })
+                  }
+                  disabled={enviando}
+                >
+                  Reprogramar
+                </Button>
+              </>
+            )}
+            {(turno.estado === "compro" || turno.estado === "no_calificado") && (
+              <Button variant="outline" onClick={() => void accion("deshacer", "vuelve a confirmado")} disabled={enviando}>
+                Deshacer
+              </Button>
+            )}
+            {turno.estado !== "perdido" && (
+              <Button variant="outline" className="text-danger-text" onClick={() => setCancelando(true)} disabled={enviando}>
+                Cancelar turno
+              </Button>
+            )}
+          </div>
+        )}
+
+        <Link href={`/oportunidades/${turno.oportunidadId}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
+          <ExternalLink className="size-4" /> Ver {voc.singular.toLowerCase()} completo
+        </Link>
+      </div>
+    </Ventana>
+  );
+}
+
+// ─── Detalle de un bloqueo ──────────────────────────────────────────────
+
+export function DetalleBloqueo({
+  bloqueo,
+  zona,
+  onCerrar,
+  onCambio,
+}: {
+  bloqueo: BloqueoDia;
+  zona: string;
+  onCerrar: () => void;
+  onCambio: () => Promise<void> | void;
+}) {
+  const avisar = useAvisoGuardado();
+  const [enviando, setEnviando] = useState(false);
+  const desde = enZona(bloqueo.desde, zona);
+  const hasta = enZona(bloqueo.hasta, zona);
+  const cuando =
+    desde.fecha === hasta.fecha
+      ? `${conMayuscula(fechaLarga(desde.fecha))}, de ${aHora(desde.minutos)} a ${aHora(hasta.minutos)}`
+      : `Del ${fechaLarga(desde.fecha)} ${aHora(desde.minutos)} al ${fechaLarga(hasta.fecha)} ${aHora(hasta.minutos)}`;
+
+  async function quitar() {
+    setEnviando(true);
+    const res = await fetch(`/api/turnos/bloqueos/${bloqueo.id}`, {
+      method: "DELETE",
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) {
+      avisar(await mensajeDe(res, "No se pudo quitar el bloqueo"), "error");
+      return;
+    }
+    avisar("Bloqueo quitado");
+    onCerrar();
+    await onCambio();
+  }
+
+  return (
+    <Ventana titulo={bloqueo.motivo ? `Bloqueado · ${bloqueo.motivo}` : "Bloqueado"} detalle={cuando} onCerrar={onCerrar}>
+      <div className="space-y-4">
+        <p className="text-sm text-text-2">
+          {bloqueo.profesionalId === null ? "Todo el consultorio." : "Solo este doctor."} En ese rato no se dan turnos.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCerrar}>
+            Volver
+          </Button>
+          <Button variant="outline" className="text-danger-text" onClick={() => void quitar()} disabled={enviando}>
+            Quitar el bloqueo
+          </Button>
+        </div>
+      </div>
+    </Ventana>
+  );
+}
+
+// ─── Nuevo turno o bloqueo ──────────────────────────────────────────────
+
+export type Borrador = {
+  modo: "turno" | "bloqueo";
+  fecha: string;
+  profesionalId: string;
+  /** Minutos del día. */
+  desde: number;
+  /** Con rango (arrastre): hasta dónde. */
+  hasta: number | null;
+  /** Los tipos que admite el hueco (vacío = cualquiera). */
+  tipos: string[];
+  sobreturno: boolean;
+  /** Desde «Próximo turno libre»: el tipo ya elegido. */
+  tipoId?: string;
+};
+
+type FormBloqueo = {
+  profesionalId: string;
+  desdeFecha: string;
+  desdeHora: string;
+  hastaFecha: string;
+  hastaHora: string;
+  motivo: string;
+};
+
+export function NuevoEnAgenda({
+  borrador,
+  zona,
+  tipos,
+  profesionales,
+  origenes,
+  soloBloqueo = false,
+  onCerrar,
+  onListo,
+}: {
+  borrador: Borrador;
+  zona: string;
+  tipos: readonly Tipo[];
+  profesionales: readonly ProfesionalCorto[];
+  origenes: readonly string[];
+  /** El botón «Bloquear horario»: sin la solapa de turno. */
+  soloBloqueo?: boolean;
+  onCerrar: () => void;
+  onListo: (fecha: string) => Promise<void> | void;
+}) {
+  const avisar = useAvisoGuardado();
+  const [modo, setModo] = useState(borrador.modo);
+  const [profesionalId, setProfesionalId] = useState(borrador.profesionalId);
+  const elegirTipo = (pid: string) => {
+    const daEste = tiposDe(tipos, pid);
+    const delHueco = borrador.tipos.length ? daEste.filter((t) => borrador.tipos.includes(t.id)) : [];
+    return (
+      daEste.find((t) => t.id === borrador.tipoId)?.id ?? delHueco[0]?.id ?? daEste.find((t) => t.porDefecto)?.id ?? daEste[0]?.id ?? ""
+    );
+  };
+  const [tipoId, setTipoId] = useState(() => elegirTipo(borrador.profesionalId));
+  const [contacto, setContacto] = useState<ContactoElegido | null>(null);
+  const [origen, setOrigen] = useState("");
+  const [notas, setNotas] = useState("");
+  const [sobreturno, setSobreturno] = useState(borrador.sobreturno);
+  const [bloqueo, setBloqueo] = useState<FormBloqueo>(() => ({
+    profesionalId: soloBloqueo ? "" : borrador.profesionalId,
+    desdeFecha: borrador.fecha,
+    desdeHora: soloBloqueo ? "" : aHoraInput(borrador.desde),
+    hastaFecha: borrador.fecha,
+    hastaHora: soloBloqueo ? "" : aHoraInput(Math.min(borrador.hasta ?? borrador.desde + 30, 24 * 60 - 1)),
+    motivo: "",
+  }));
+  const [error, setError] = useState<string | null>(null);
+  const [enviando, setEnviando] = useState(false);
+
+  const tipo = tipos.find((t) => t.id === tipoId);
+  const rango = borrador.hasta !== null ? borrador.hasta - borrador.desde : null;
+  const duracion = rango ?? (tipo ? duracionCon(tipo, profesionalId) : 30);
+  const cuando = `${conMayuscula(fechaLarga(borrador.fecha))} · ${aHora(borrador.desde)} a ${aHora(borrador.desde + duracion)}`;
+
+  async function darTurno(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (!contacto) return setError("Elegí el paciente o cargá uno nuevo");
+    if (!tipoId) return setError("Elegí el tipo de consulta");
+    setEnviando(true);
+    const res = await fetch("/api/turnos", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        contactId: contacto.id,
+        nombre: contacto.name,
+        profesionalId,
+        tipoId,
+        inicio: instante(borrador.fecha, borrador.desde, zona),
+        notas: notas.trim() || null,
+        origen: origen || null,
+        forzarHorario: true,
+        sobreturno,
+        duracionMinutos: rango,
+      }),
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) return setError(await mensajeDe(res, "No se pudo dar el turno"));
+    avisar(sobreturno ? `Sobreturno para ${contacto.name}` : `Turno para ${contacto.name}`);
+    onCerrar();
+    await onListo(borrador.fecha);
+  }
+
+  async function bloquear(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    setEnviando(true);
+    const res = await fetch("/api/turnos/bloqueos", {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({
+        profesionalId: bloqueo.profesionalId || null,
+        desdeFecha: bloqueo.desdeFecha,
+        desdeHora: bloqueo.desdeHora || null,
+        hastaFecha: bloqueo.hastaFecha,
+        hastaHora: bloqueo.hastaHora || null,
+        motivo: bloqueo.motivo.trim() || null,
+      }),
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) return setError(await mensajeDe(res, "No se pudo bloquear"));
+    avisar("Horario bloqueado");
+    onCerrar();
+    await onListo(bloqueo.desdeFecha);
+  }
+
+  return (
+    <Ventana
+      titulo={modo === "turno" ? (sobreturno ? "Nuevo sobreturno" : "Nuevo turno") : "Bloquear horario"}
+      detalle={modo === "turno" ? cuando : "En ese rato no se dan turnos."}
+      onCerrar={onCerrar}
+    >
+      <div className="space-y-4">
+        {!soloBloqueo && (
+          <div role="tablist" aria-label="Qué cargar" className="inline-flex gap-1 rounded-full border p-1">
+            {(
+              [
+                ["turno", "Turno"],
+                ["bloqueo", "Bloquear horario"],
+              ] as const
+            ).map(([m, label]) => (
+              <button
+                key={m}
+                type="button"
+                role="tab"
+                aria-selected={modo === m}
+                onClick={() => {
+                  setError(null);
+                  setModo(m);
+                }}
+                className={cn(
+                  "rounded-full px-3.5 py-1.5 text-[13.5px] font-semibold",
+                  modo === m ? "bg-foreground text-background" : "hover:bg-accent",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
+        {modo === "turno" ? (
+          <form onSubmit={(e) => void darTurno(e)} className="space-y-3">
+            <Campo label="Paciente">
+              <ElegirContacto value={contacto} onChange={setContacto} />
+            </Campo>
+            <Campo label="Doctor">
+              <Select
+                value={profesionalId}
+                onValueChange={(v) => {
+                  setProfesionalId(v);
+                  setTipoId(elegirTipo(v));
+                }}
+              >
+                {profesionales
+                  .filter((x) => x.activo || x.id === profesionalId)
+                  .map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nombre}
+                    </option>
+                  ))}
+              </Select>
+            </Campo>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-xs font-medium text-text-2">Tipo</span>
+              <div className="flex flex-wrap gap-1.5">
+                {tiposDe(tipos, profesionalId).map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setTipoId(t.id)}
+                    className={pildora(tipoId === t.id)}
+                    aria-pressed={tipoId === t.id}
+                  >
+                    {t.nombre} · {duracionCon(t, profesionalId)} min
+                  </button>
+                ))}
+              </div>
+              {rango !== null && (
+                <span className="text-[12.5px] text-text-3">Dura {rango} minutos, el rango que elegiste en la agenda.</span>
+              )}
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <Campo label="Origen">
+                <Select value={origen} onValueChange={setOrigen} placeholder="Sin origen">
+                  <option value="">Sin origen</option>
+                  {origenes.map((o) => (
+                    <option key={o} value={o}>
+                      {o}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+              <Campo label="Nota (administrativa)">
+                <Input value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={500} placeholder="Ej.: viene con la hija" />
+              </Campo>
+            </div>
+            <label className="flex items-start gap-2.5 text-sm">
+              <input type="checkbox" className="mt-0.5 size-5" checked={sobreturno} onChange={(e) => setSobreturno(e.target.checked)} />
+              <span>
+                Es sobreturno (va encima de otro turno)
+                <span className="block text-[12.5px] text-text-3">Solo para pacientes que ya se atendieron, con el OK del doctor.</span>
+              </span>
+            </label>
+            {error && <p className="text-sm text-danger-text">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={onCerrar}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={enviando}>
+                {enviando ? "Guardando…" : "Dar turno"}
+              </Button>
+            </div>
+          </form>
+        ) : (
+          <form onSubmit={(e) => void bloquear(e)} className="space-y-3">
+            <Campo label="A quién">
+              <Select value={bloqueo.profesionalId} onValueChange={(v) => setBloqueo({ ...bloqueo, profesionalId: v })}>
+                <option value="">Todo el consultorio</option>
+                {profesionales.map((x) => (
+                  <option key={x.id} value={x.id}>
+                    {x.nombre}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+            <div className="grid grid-cols-2 gap-2">
+              <Campo label="Desde (día)">
+                <Input type="date" value={bloqueo.desdeFecha} onChange={(e) => setBloqueo({ ...bloqueo, desdeFecha: e.target.value })} />
+              </Campo>
+              <Campo label="Desde (hora, opcional)">
+                <Input type="time" value={bloqueo.desdeHora} onChange={(e) => setBloqueo({ ...bloqueo, desdeHora: e.target.value })} />
+              </Campo>
+              <Campo label="Hasta (día)">
+                <Input type="date" value={bloqueo.hastaFecha} onChange={(e) => setBloqueo({ ...bloqueo, hastaFecha: e.target.value })} />
+              </Campo>
+              <Campo label="Hasta (hora, opcional)">
+                <Input type="time" value={bloqueo.hastaHora} onChange={(e) => setBloqueo({ ...bloqueo, hastaHora: e.target.value })} />
+              </Campo>
+            </div>
+            <p className="text-[12.5px] text-text-3">
+              Sin horas, se bloquean los días enteros. Un feriado es un bloqueo de todo el consultorio.
+            </p>
+            <Campo label="Motivo (opcional)">
+              <Input
+                value={bloqueo.motivo}
+                onChange={(e) => setBloqueo({ ...bloqueo, motivo: e.target.value })}
+                maxLength={120}
+                placeholder="Ej.: Congreso"
+              />
+            </Campo>
+            {error && <p className="text-sm text-danger-text">{error}</p>}
+            <div className="flex justify-end gap-2">
+              <Button type="button" variant="ghost" onClick={onCerrar}>
+                Cancelar
+              </Button>
+              <Button type="submit" disabled={enviando}>
+                {enviando ? "Guardando…" : "Bloquear"}
+              </Button>
+            </div>
+          </form>
+        )}
+      </div>
+    </Ventana>
+  );
+}

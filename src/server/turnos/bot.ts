@@ -160,7 +160,7 @@ async function huecos(
     profesionalDe.set(Date.parse(l.inicio), l.profesionalId);
     return {
       startUtc: l.inicio,
-      endUtc: new Date(Date.parse(l.inicio) + pedido.tipo.duracionMinutos * 60_000).toISOString(),
+      endUtc: new Date(Date.parse(l.inicio) + l.duracionMinutos * 60_000).toISOString(),
       // Siempre con quién: el paciente tiene que saber con qué profesional es (regla 4).
       label: etiquetaConProfesional(labelInTz(l.inicio, zona), nombre.get(l.profesionalId) ?? null),
     };
@@ -296,6 +296,8 @@ export async function reservarDesdeElBot(
       canal: "whatsapp",
       notas: input.notes?.trim() || null,
       actor: { fuente: "ia" },
+      // v11 — Con el ajuste prendido, lo que reserva el agente espera la confirmación del equipo.
+      estado: config.ajustes.agenteEnPreagenda ? "visito" : "reservo",
       ahora: now,
     });
     await reemplazarOferta(organizationId, input.conversationId, []);

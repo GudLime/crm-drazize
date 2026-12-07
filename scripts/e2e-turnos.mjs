@@ -312,7 +312,7 @@ try {
 
   r = await api("/api/turnos", {
     method: "POST",
-    body: { nombre: `Telefónico ${sufijo}`, telefono: `+54 9 11 ${Math.floor(1000 + Math.random() * 8999)}-${Math.floor(1000 + Math.random() * 8999)}`, profesionalId: ana, tipoId: primera.id, inicio: utc(DIA, "10:00") },
+    body: { nombre: `Telefónico ${sufijo}`, telefono: `+54 9 11 ${Math.floor(4000 + Math.random() * 2999)}-${Math.floor(1000 + Math.random() * 8999)}`, profesionalId: ana, tipoId: primera.id, inicio: utc(DIA, "10:00") },
   });
   ok("alta manual por teléfono: 201", r.status === 201 && r.json?.turno?.id, JSON.stringify(r.json));
   const manual = r.json?.turno;

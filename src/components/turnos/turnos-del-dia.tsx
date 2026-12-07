@@ -106,7 +106,15 @@ type FormTurno = {
 };
 type FormBloqueo = { profesionalId: string; desdeFecha: string; desdeHora: string; hastaFecha: string; hastaHora: string; motivo: string };
 
-export function TurnosDelDia() {
+/**
+ * v11 — También es la vista Lista de la agenda: con `embebido`, la fecha la
+ * manda la agenda y la navegación y los botones de arriba son los de ella.
+ */
+export function TurnosDelDia({
+  fecha: fechaDeAfuera,
+  embebido = false,
+  visibles,
+}: { fecha?: string; embebido?: boolean; visibles?: ReadonlySet<string> } = {}) {
   const voc = useVocabulario();
   const avisar = useAvisoGuardado();
   const [dia, setDia] = useState<Dia | null>(null);
@@ -130,8 +138,8 @@ export function TurnosDelDia() {
   }, []);
 
   useEffect(() => {
-    void cargar(null);
-  }, [cargar]);
+    void cargar(fechaDeAfuera ?? null);
+  }, [cargar, fechaDeAfuera]);
 
   // Al cargar un turno a mano: los horarios libres de ese profesional, para ese tipo, ese día.
   useEffect(() => {
@@ -276,7 +284,7 @@ export function TurnosDelDia() {
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className={cn("flex flex-wrap items-center justify-between gap-3", embebido && "hidden")}>
         <div className="flex items-center gap-1">
           <Button variant="ghost" size="icon" aria-label="Día anterior" onClick={() => void cargar(sumarDias(d.fecha, -1))}>
             <ChevronLeft className="size-4" />
@@ -333,7 +341,7 @@ export function TurnosDelDia() {
         />
       ) : (
         <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,340px),1fr))] gap-3">
-          {d.profesionales.map((p) => (
+          {d.profesionales.filter((p) => !visibles || visibles.has(p.id)).map((p) => (
             <section key={p.id} className="flex flex-col gap-2 rounded-xl border bg-card p-3">
               <header className="flex items-start justify-between gap-2">
                 <div>

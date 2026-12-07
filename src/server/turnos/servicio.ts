@@ -2,18 +2,26 @@ import { and, asc, desc, eq, gt, inArray, isNull, lt, or, sql } from "drizzle-or
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
-import type { HorarioSemanal } from "@/lib/db/turnos-tables";
+import type { GrillaSemanal, HorarioSemanal } from "@/lib/db/turnos-tables";
 import { scoped } from "@/lib/db/tenant";
 import { normalizarTelefono } from "@/lib/telefono";
 import { addDaysISO, dayIsoInTz, isValidTimeZone, zonedWallClockToUtc } from "@/lib/time/slots";
 import {
+  celdasDelDia,
+  celdasLibres,
   daElTipo,
+  duracionCon,
   horizonte,
+  iniciosDelDia,
   iniciosLibres,
+  normalizarGrilla,
   normalizarHorario,
   normalizarNombre,
+  problemasDeGrilla,
   problemasDeHorario,
   repartir,
+  type AgendaDe,
+  type Celda,
   type InicioConProfesional,
   type Rato,
 } from "@/lib/turnos";
@@ -64,6 +72,8 @@ export const ajustesSchema = z.object({
   coberturas: textoOpcional(500),
   edades: textoOpcional(120),
   politicaCancelacion: textoOpcional(500),
+  /** v11 — Los turnos del agente quedan en Preagenda hasta que alguien los confirma. */
+  agenteEnPreagenda: z.boolean().default(false),
 });
 export type AjustesTurnos = z.infer<typeof ajustesSchema>;
 
@@ -72,6 +82,13 @@ const profesionalSchema = z.object({
   nombre: z.string().trim().min(1).max(80),
   especialidad: textoOpcional(80),
   horario: z.record(z.string(), z.unknown()),
+  /** v11 — Cada cuántos minutos empieza un turno con este profesional; null = el del consultorio. */
+  pasoMinutos: z.number().int().min(5).max(240).nullable().optional(),
+  /**
+   * v11 — Horarios fijos por día: `{hora, minutos, tipos}` con los tipos por
+   * NOMBRE (los nuevos todavía no tienen id); un día sin lista usa las franjas.
+   */
+  grilla: z.record(z.string(), z.unknown()).nullable().optional(),
   activo: z.boolean().default(true),
 });
 
@@ -83,6 +100,8 @@ const tipoSchema = z.object({
   porDefecto: z.boolean().default(false),
   /** Por NOMBRE de profesional (los nuevos todavía no tienen id); vacío = todos. */
   profesionales: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
+  /** v11 — Duración con un profesional en particular, por NOMBRE del profesional. */
+  duraciones: z.record(z.string().trim().min(1).max(80), z.number().int().min(5).max(8 * 60)).optional(),
 });
 
 export const configuracionSchema = z.object({
@@ -102,6 +121,7 @@ const AJUSTES_POR_DEFECTO: AjustesTurnos = {
   coberturas: null,
   edades: null,
   politicaCancelacion: null,
+  agenteEnPreagenda: false,
 };
 
 export type Profesional = {
@@ -109,9 +129,18 @@ export type Profesional = {
   nombre: string;
   especialidad: string | null;
   horario: HorarioSemanal;
+  /** v11 — null = el paso del consultorio. */
+  pasoMinutos: number | null;
+  /** v11 — Con ids de tipo. */
+  grilla: GrillaSemanal;
   activo: boolean;
   orden: number;
 };
+
+/** v11 — Cómo se dan los turnos de un profesional, con el paso del consultorio si no tiene uno propio. */
+export function agendaDe(p: Pick<Profesional, "horario" | "grilla" | "pasoMinutos">, pasoConsultorio: number): AgendaDe {
+  return { horario: p.horario, grilla: p.grilla, pasoMinutos: p.pasoMinutos ?? pasoConsultorio };
+}
 
 export type Tipo = {
   id: string;
@@ -121,6 +150,8 @@ export type Tipo = {
   porDefecto: boolean;
   /** Ids. */
   profesionales: string[];
+  /** v11 — `{profesionalId: minutos}`. */
+  duraciones: Record<string, number>;
   orden: number;
 };
 
@@ -141,6 +172,7 @@ export async function leerAjustes(organizationId: string): Promise<AjustesTurnos
     coberturas: f.coberturas,
     edades: f.edades,
     politicaCancelacion: f.politicaCancelacion,
+    agenteEnPreagenda: f.agenteEnPreagenda,
   };
 }
 
@@ -155,6 +187,8 @@ export async function leerProfesionales(organizationId: string): Promise<Profesi
     nombre: f.nombre,
     especialidad: f.especialidad,
     horario: normalizarHorario(f.horario),
+    pasoMinutos: f.pasoMinutos ?? null,
+    grilla: normalizarGrilla(f.grilla),
     activo: f.activo,
     orden: f.orden,
   }));
@@ -173,8 +207,16 @@ export async function leerTipos(organizationId: string): Promise<Tipo[]> {
     honorarioCentavos: f.honorarioCentavos,
     porDefecto: f.porDefecto,
     profesionales: Array.isArray(f.profesionales) ? f.profesionales : [],
+    duraciones: duracionesValidas(f.duraciones),
     orden: f.orden,
   }));
+}
+
+function duracionesValidas(raw: unknown): Record<string, number> {
+  if (!raw || typeof raw !== "object") return {};
+  return Object.fromEntries(
+    Object.entries(raw as Record<string, unknown>).filter((e): e is [string, number] => Number.isInteger(e[1]) && (e[1] as number) > 0)
+  );
 }
 
 export async function leerConfiguracion(organizationId: string) {
@@ -207,13 +249,20 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
   if (profRepetido) throw new TurnoError(422, "profesional_repetido", `«${profRepetido}» está repetido`);
   const tipoRepetido = repetido(c.tipos);
   if (tipoRepetido) throw new TurnoError(422, "tipo_repetido", `«${tipoRepetido}» está repetido`);
+  const nombresTipos = new Set(c.tipos.map((t) => t.nombre));
   for (const p of c.profesionales) {
     const problemas = problemasDeHorario(p.horario);
     if (problemas.length) throw new TurnoError(422, "horario", `${p.nombre}: ${problemas[0]}`);
+    const enGrilla = problemasDeGrilla(p.grilla);
+    if (enGrilla.length) throw new TurnoError(422, "horario", `${p.nombre}: ${enGrilla[0]}`);
+    for (const h of Object.values(normalizarGrilla(p.grilla)).flat()) {
+      const falta = h.tipos.find((n) => !nombresTipos.has(n));
+      if (falta) throw new TurnoError(422, "grilla_tipo", `${p.nombre}: «${falta}» no es un tipo de consulta de la lista`);
+    }
   }
   const nombresNuevos = new Set(c.profesionales.map((p) => p.nombre));
   for (const t of c.tipos) {
-    const falta = t.profesionales.find((n) => !nombresNuevos.has(n));
+    const falta = t.profesionales.find((n) => !nombresNuevos.has(n)) ?? Object.keys(t.duraciones ?? {}).find((n) => !nombresNuevos.has(n));
     if (falta) throw new TurnoError(422, "tipo_profesional", `${t.nombre}: «${falta}» no es un profesional de la lista`);
   }
 
@@ -261,6 +310,8 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
         nombre: p.nombre,
         especialidad: p.especialidad ?? null,
         horario: normalizarHorario(p.horario),
+        // Sin el campo, queda el que tenía (null = el del consultorio).
+        pasoMinutos: p.pasoMinutos === undefined ? (p.id ? (porId.get(p.id)?.pasoMinutos ?? null) : null) : p.pasoMinutos,
         activo: p.activo,
         orden,
         updatedAt: new Date(),
@@ -292,6 +343,7 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
         await tx.update(schema.turnoTipo).set({ nombre: `~${t.id}` }).where(eq(schema.turnoTipo.id, t.id));
       }
     }
+    const idDeTipo = new Map<string, string>();
     for (const [orden, t] of c.tipos.entries()) {
       const datos = {
         nombre: t.nombre,
@@ -299,6 +351,15 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
         honorarioCentavos: t.honorarioCentavos ?? null,
         porDefecto: orden === indiceDefecto,
         profesionales: t.profesionales.map((n) => idDeNombre.get(n)!).filter(Boolean),
+        // Sin el campo, quedan las que tenía.
+        duraciones:
+          t.duraciones === undefined
+            ? ((t.id ? tiposPorId.get(t.id)?.duraciones : undefined) ?? {})
+            : Object.fromEntries(
+                Object.entries(t.duraciones)
+                  .map(([n, min]) => [idDeNombre.get(n), min] as const)
+                  .filter((e): e is readonly [string, number] => Boolean(e[0]) && e[1] !== t.duracionMinutos)
+              ),
         orden,
         updatedAt: new Date(),
       };
@@ -307,21 +368,57 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
           .update(schema.turnoTipo)
           .set(datos)
           .where(scoped(schema.turnoTipo.organizationId, organizationId, eq(schema.turnoTipo.id, t.id)));
+        idDeTipo.set(t.nombre, t.id);
       } else {
-        await tx.insert(schema.turnoTipo).values({ id: newId("turnoTipo"), organizationId, ...datos });
+        const id = newId("turnoTipo");
+        await tx.insert(schema.turnoTipo).values({ id, organizationId, ...datos });
+        idDeTipo.set(t.nombre, id);
       }
+    }
+
+    // v11 — La grilla nombra tipos: va después de que todos tengan id.
+    for (const p of c.profesionales) {
+      const id = idDeNombre.get(p.nombre);
+      // Sin el campo, queda la grilla que tenía.
+      if (!id || p.grilla === undefined) continue;
+      const grilla = normalizarGrilla(p.grilla);
+      const conIds: GrillaSemanal = {};
+      for (const [dia, lista] of Object.entries(grilla) as [keyof GrillaSemanal, NonNullable<GrillaSemanal[keyof GrillaSemanal]>][]) {
+        conIds[dia] = lista.map((h) => ({ ...h, tipos: h.tipos.map((n) => idDeTipo.get(n)!).filter(Boolean) }));
+      }
+      await tx
+        .update(schema.turnoProfesional)
+        .set({ grilla: Object.keys(conIds).length ? conIds : null })
+        .where(scoped(schema.turnoProfesional.organizationId, organizationId, eq(schema.turnoProfesional.id, id)));
     }
   });
 }
 
-/** La configuración para la pantalla: los tipos dicen sus profesionales por nombre. */
+/** La configuración para la pantalla: los tipos dicen sus profesionales por nombre, y la grilla sus tipos. */
 export async function configuracionParaPantalla(organizationId: string) {
   const c = await leerConfiguracion(organizationId);
   const nombre = new Map(c.profesionales.map((p) => [p.id, p.nombre]));
+  const nombreTipo = new Map(c.tipos.map((t) => [t.id, t.nombre]));
   return {
     ajustes: c.ajustes,
-    profesionales: c.profesionales,
-    tipos: c.tipos.map((t) => ({ ...t, profesionales: t.profesionales.map((id) => nombre.get(id)).filter((n): n is string => !!n) })),
+    profesionales: c.profesionales.map((p) => ({
+      ...p,
+      grilla: Object.fromEntries(
+        Object.entries(p.grilla).map(([dia, lista]) => [
+          dia,
+          (lista ?? []).map((h) => ({ ...h, tipos: h.tipos.map((id) => nombreTipo.get(id)).filter((n): n is string => !!n) })),
+        ])
+      ),
+    })),
+    tipos: c.tipos.map((t) => ({
+      ...t,
+      profesionales: t.profesionales.map((id) => nombre.get(id)).filter((n): n is string => !!n),
+      duraciones: Object.fromEntries(
+        Object.entries(t.duraciones)
+          .map(([id, min]) => [nombre.get(id), min] as const)
+          .filter((e): e is readonly [string, number] => Boolean(e[0]))
+      ),
+    })),
   };
 }
 
@@ -413,6 +510,8 @@ async function ocupadosDe(
         and(
           eq(schema.turno.profesionalId, profesionalId),
           inArray(schema.oportunidad.estado, ESTADOS_QUE_OCUPAN),
+          // v11 — Un sobreturno va encima de otro: no ocupa.
+          eq(schema.turno.sobreturno, false),
           // Un turno de hasta 8 horas que empezó antes del rango puede pisarlo.
           gt(schema.turno.inicio, new Date(desde.getTime() - 8 * 3_600_000)),
           lt(schema.turno.inicio, hasta)
@@ -484,10 +583,16 @@ export async function huecosLibres(
     desdeFecha: string;
     hastaFecha: string;
     ahora: Date;
+    /** v11 — Para una persona del equipo: sin aviso mínimo y con al menos este horizonte en días. */
+    equipo?: { horizonteDias: number };
   }
-): Promise<InicioConProfesional[]> {
+): Promise<(InicioConProfesional & { duracionMinutos: number })[]> {
   const { ajustes } = input.config;
-  const { hoy, hasta } = horizonte(input.ahora, ajustes.zonaHoraria, ajustes.anticipacionDias);
+  const { hoy, hasta } = horizonte(
+    input.ahora,
+    ajustes.zonaHoraria,
+    input.equipo ? Math.max(ajustes.anticipacionDias, input.equipo.horizonteDias) : ajustes.anticipacionDias
+  );
   const desdeFecha = input.desdeFecha < hoy ? hoy : input.desdeFecha;
   const hastaFecha = input.hastaFecha > hasta ? hasta : input.hastaFecha;
   if (desdeFecha > hastaFecha) return [];
@@ -503,17 +608,22 @@ export async function huecosLibres(
         desdeFecha,
         hastaFecha,
         horario: p.horario,
+        grilla: p.grilla,
+        tipoId: input.tipo.id,
         zona: ajustes.zonaHoraria,
-        pasoMinutos: ajustes.pasoMinutos,
-        duracionMinutos: input.tipo.duracionMinutos,
+        pasoMinutos: p.pasoMinutos ?? ajustes.pasoMinutos,
+        duracionMinutos: duracionCon(input.tipo, p.id),
         ahora: input.ahora,
-        avisoMinutos: ajustes.avisoMinutos,
+        avisoMinutos: input.equipo ? 0 : ajustes.avisoMinutos,
         ocupados: await ocupadosDe(getDb(), organizationId, p.id, rango.desde, rango.hasta),
       }),
     }))
   );
   const carga = candidatos.length > 1 ? await cargaPorDia(organizationId, rango.desde, rango.hasta, ajustes.zonaHoraria) : new Map<string, number>();
-  return repartir(porProfesional, (id, inicio) => carga.get(`${id}|${dayIsoInTz(new Date(inicio), ajustes.zonaHoraria)}`) ?? 0);
+  return repartir(porProfesional, (id, inicio) => carga.get(`${id}|${dayIsoInTz(new Date(inicio), ajustes.zonaHoraria)}`) ?? 0).map((x) => ({
+    ...x,
+    duracionMinutos: duracionCon(input.tipo, x.profesionalId),
+  }));
 }
 
 // ─── Tomar un turno ─────────────────────────────────────────────────────
@@ -527,6 +637,9 @@ export type TurnoCreado = {
   inicio: string;
   duracionMinutos: number;
   nombre: string;
+  /** v11 — `visito` (Preagenda) o `reservo` (Confirmado). */
+  estado: "visito" | "reservo";
+  sobreturno: boolean;
 };
 
 /**
@@ -549,6 +662,14 @@ export async function tomarTurno(
     actor: Actor;
     /** Una persona del equipo puede dar un turno fuera del horario o del aviso mínimo (nunca encima de otro). */
     forzarHorario?: boolean;
+    /** v11 — En qué etapa entra: Preagenda (`visito`) o Confirmado (`reservo`, por defecto). */
+    estado?: "visito" | "reservo";
+    /** v11 — Va encima de otro turno: no se fija si el horario está libre. Solo el equipo. */
+    sobreturno?: boolean;
+    /** v11 — Otra duración que la del tipo (el rango que se eligió en la agenda). Solo el equipo. */
+    duracionMinutos?: number | null;
+    /** v11 — El origen de la oportunidad (Ajustes → Orígenes). */
+    origen?: string | null;
     ahora?: Date;
   }
 ): Promise<TurnoCreado> {
@@ -571,14 +692,19 @@ export async function tomarTurno(
 
   const zona = config.ajustes.zonaHoraria;
   const fecha = dayIsoInTz(inicio, zona);
-  const fin = new Date(inicio.getTime() + tipo.duracionMinutos * 60_000);
+  const duracion = input.duracionMinutos && input.duracionMinutos > 0 ? input.duracionMinutos : duracionCon(tipo, profesional.id);
+  const fin = new Date(inicio.getTime() + duracion * 60_000);
   const ahora = input.ahora ?? new Date();
+  const estado = input.estado ?? "reservo";
+  const sobreturno = Boolean(input.sobreturno);
 
   const creada = await getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`turno:${organizationId}:${profesional.id}:${fecha}`}))`);
     const rango = rangoUtc(fecha, fecha, zona);
-    const ocupados = await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta);
-    if (input.forzarHorario) {
+    const ocupados = sobreturno ? [] : await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta);
+    if (sobreturno) {
+      // Va encima de lo que haya: lo decide el equipo con el doctor.
+    } else if (input.forzarHorario) {
       const pisa = ocupados.some((o) => inicio < new Date(o.hasta) && new Date(o.desde) < fin);
       if (pisa) throw new TurnoError(409, "sin_lugar", `${profesional.nombre} ya tiene algo en ese horario`);
     } else {
@@ -590,9 +716,11 @@ export async function tomarTurno(
               desdeFecha: fecha,
               hastaFecha: fecha,
               horario: profesional.horario,
+              grilla: profesional.grilla,
+              tipoId: tipo.id,
               zona,
-              pasoMinutos: config.ajustes.pasoMinutos,
-              duracionMinutos: tipo.duracionMinutos,
+              pasoMinutos: profesional.pasoMinutos ?? config.ajustes.pasoMinutos,
+              duracionMinutos: duracion,
               ahora,
               avisoMinutos: config.ajustes.avisoMinutos,
               ocupados,
@@ -621,11 +749,15 @@ export async function tomarTurno(
       )
       .orderBy(desc(schema.oportunidad.updatedAt))
       .limit(1);
+    const origen = input.origen?.trim() || null;
+    if (previa && origen && !previa.op.origen) {
+      await tx.update(schema.oportunidad).set({ origen }).where(eq(schema.oportunidad.id, previa.op.id));
+    }
     const [op] = previa
       ? [previa.op]
       : await tx
           .insert(schema.oportunidad)
-          .values({ id: newId("oportunidad"), organizationId, nombre: input.nombre, contactId: input.contactId, estado: "reservo" })
+          .values({ id: newId("oportunidad"), organizationId, nombre: input.nombre, contactId: input.contactId, estado, origen })
           .returning();
     const [t] = await tx
       .insert(schema.turno)
@@ -639,17 +771,18 @@ export async function tomarTurno(
         tipoId: tipo.id,
         tipoNombre: tipo.nombre,
         inicio,
-        duracionMinutos: tipo.duracionMinutos,
+        duracionMinutos: duracion,
         nombre: input.nombre,
         canal: input.canal,
         notas: input.notas ?? null,
+        sobreturno,
       })
       .returning();
     return { op: op!, t: t!, previa: Boolean(previa) };
   });
 
   if (creada.previa) {
-    await cambiarEstadoOportunidad({ organizationId, oportunidadId: creada.op.id, destino: "reservo", actor: input.actor });
+    await cambiarEstadoOportunidad({ organizationId, oportunidadId: creada.op.id, destino: estado, actor: input.actor });
   } else {
     await registrarCreada(organizationId, creada.op, input.actor, {
       turno: { inicio: inicio.toISOString(), profesional: profesional.nombre, tipo: tipo.nombre, canal: input.canal },
@@ -665,6 +798,8 @@ export async function tomarTurno(
     inicio: t.inicio.toISOString(),
     duracionMinutos: t.duracionMinutos,
     nombre: t.nombre,
+    estado,
+    sobreturno: t.sobreturno,
   };
 }
 
@@ -700,7 +835,7 @@ export async function reprogramarTurno(
   await getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`turno:${organizationId}:${profesional.id}:${fecha}`}))`);
     const rango = rangoUtc(fecha, fecha, zona);
-    const ocupados = await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta, t.turno.id);
+    const ocupados = t.turno.sobreturno ? [] : await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta, t.turno.id);
     if (ocupados.some((o) => inicio < new Date(o.hasta) && new Date(o.desde) < fin)) {
       throw new TurnoError(409, "sin_lugar", `${profesional.nombre} ya tiene algo en ese horario`);
     }
@@ -742,7 +877,95 @@ export async function contactoParaTurno(organizationId: string, input: { nombre:
   return nuevo!.id;
 }
 
-// ─── La vista del día ───────────────────────────────────────────────────
+// ─── La agenda: día, semana y mes ───────────────────────────────────────
+
+/** Minutos desde la medianoche del consultorio. */
+function minutoEnZona(d: Date, zona: string): number {
+  const partes = new Intl.DateTimeFormat("en-GB", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(d);
+  const n = (t: string) => Number(partes.find((p) => p.type === t)?.value ?? 0);
+  return n("hour") * 60 + n("minute");
+}
+
+const horaDeZona = (d: Date, zona: string) =>
+  new Intl.DateTimeFormat("es-AR", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
+
+const sinCero = (h: string) => h.replace(/^0/, "");
+
+/** Lo que dura de un rato dentro de un día, en minutos del consultorio (recortado a ese día). */
+function minutosDentro(desde: Date, hasta: Date, dia: { desde: Date; hasta: Date }, zona: string): { desde: number; hasta: number } {
+  const d = desde < dia.desde ? 0 : minutoEnZona(desde, zona);
+  const h = hasta >= dia.hasta ? 24 * 60 : minutoEnZona(hasta, zona);
+  return { desde: d, hasta: Math.max(d, h) };
+}
+
+type TurnoCrudo = {
+  t: typeof schema.turno.$inferSelect;
+  estado: string;
+  origen: string | null;
+  contactoNombre: string;
+  telefono: string | null;
+};
+
+async function turnosEntre(organizationId: string, desde: Date, hasta: Date): Promise<TurnoCrudo[]> {
+  return getDb()
+    .select({
+      t: schema.turno,
+      estado: schema.oportunidad.estado,
+      origen: schema.oportunidad.origen,
+      contactoNombre: schema.contact.name,
+      telefono: schema.contact.phone,
+    })
+    .from(schema.turno)
+    .innerJoin(schema.oportunidad, eq(schema.oportunidad.id, schema.turno.oportunidadId))
+    .innerJoin(schema.contact, eq(schema.contact.id, schema.turno.contactId))
+    .where(
+      scoped(
+        schema.turno.organizationId,
+        organizationId,
+        and(gt(schema.turno.inicio, new Date(desde.getTime() - 1)), lt(schema.turno.inicio, hasta))
+      )
+    )
+    .orderBy(asc(schema.turno.inicio), asc(schema.turno.createdAt));
+}
+
+const ocupa = (estado: string) => ESTADOS_QUE_OCUPAN.includes(estado as EstadoOportunidad);
+
+/** Lo que ocupa a un profesional (turnos que ocupan, sin sobreturnos, y bloqueos suyos o del consultorio). */
+function ocupadosEnMemoria(profesionalId: string, turnos: readonly TurnoCrudo[], bloqueos: readonly Bloqueo[]): Rato[] {
+  return [
+    ...turnos
+      .filter((x) => x.t.profesionalId === profesionalId && !x.t.sobreturno && ocupa(x.estado))
+      .map((x) => ({ desde: x.t.inicio.toISOString(), hasta: new Date(x.t.inicio.getTime() + x.t.duracionMinutos * 60_000).toISOString() })),
+    ...bloqueos.filter((b) => b.profesionalId === null || b.profesionalId === profesionalId).map((b) => ({ desde: b.desde, hasta: b.hasta })),
+  ];
+}
+
+/** El horario de un profesional un día, en minutos: los tramos de su grilla o sus franjas. */
+function atencionDelDia(celdas: readonly Celda[], franjas: readonly { start: string; end: string }[], grilla: boolean, zona: string) {
+  if (!grilla) {
+    const m = (h: string) => Number(h.slice(0, 2)) * 60 + Number(h.slice(3, 5));
+    return franjas.map((f) => ({ desde: m(f.start), hasta: m(f.end) }));
+  }
+  const tramos: { desde: number; hasta: number }[] = [];
+  for (const c of celdas) {
+    const desde = minutoEnZona(new Date(c.inicio), zona);
+    const hasta = desde + c.minutos;
+    const ultimo = tramos.at(-1);
+    if (ultimo && desde <= ultimo.hasta) ultimo.hasta = Math.max(ultimo.hasta, hasta);
+    else tramos.push({ desde, hasta });
+  }
+  return tramos;
+}
+
+const aHora = (min: number) => `${Math.floor(min / 60)}:${String(min % 60).padStart(2, "0")}`;
+
+function horarioTexto(atencion: readonly { desde: number; hasta: number }[], celdas: readonly Celda[], grilla: boolean): string {
+  if (!atencion.length) return "No atiende este día";
+  const franjas = atencion.map((a) => `${aHora(a.desde)} a ${aHora(a.hasta)}`).join(" y ");
+  if (grilla) return `${franjas} · horarios fijos`;
+  const paso = celdas[0]?.minutos;
+  return paso ? `${franjas} · cada ${paso} min` : franjas;
+}
 
 export type TurnoDelDia = {
   id: string;
@@ -755,37 +978,44 @@ export type TurnoDelDia = {
   tipoNombre: string;
   inicio: string;
   hora: string;
+  /** v11 — Minutos desde la medianoche del consultorio. */
+  desde: number;
   duracionMinutos: number;
   estado: string;
   canal: string;
   notas: string | null;
+  sobreturno: boolean;
+  origen: string | null;
   /** Cuántas veces asistió antes (para saber si es paciente nuevo o de control). */
   visitasAntes: number;
 };
+
+function tiposParaPantalla(config: Configuracion) {
+  return config.tipos.map((t) => ({
+    id: t.id,
+    nombre: t.nombre,
+    duracionMinutos: t.duracionMinutos,
+    duraciones: t.duraciones,
+    porDefecto: t.porDefecto,
+    profesionales: t.profesionales,
+  }));
+}
+
+/** La ventana de horas que muestra la grilla: lo que atiende cualquiera ese día, más lo que haya fuera, en horas enteras. */
+function ventana(minutos: readonly { desde: number; hasta: number }[]): { desde: number; hasta: number } {
+  if (!minutos.length) return { desde: 8 * 60, hasta: 18 * 60 };
+  const desde = Math.min(...minutos.map((m) => m.desde));
+  const hasta = Math.max(...minutos.map((m) => m.hasta));
+  return { desde: Math.floor(desde / 60) * 60, hasta: Math.min(24 * 60, Math.ceil(hasta / 60) * 60) };
+}
 
 export async function turnosDelDia(organizationId: string, fecha: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new TurnoError(422, "invalid_body", "Fecha inválida");
   const config = await leerConfiguracion(organizationId);
   const zona = config.ajustes.zonaHoraria;
   const rango = rangoUtc(fecha, fecha, zona);
-  const filas = await getDb()
-    .select({
-      t: schema.turno,
-      estado: schema.oportunidad.estado,
-      contactoNombre: schema.contact.name,
-      telefono: schema.contact.phone,
-    })
-    .from(schema.turno)
-    .innerJoin(schema.oportunidad, eq(schema.oportunidad.id, schema.turno.oportunidadId))
-    .innerJoin(schema.contact, eq(schema.contact.id, schema.turno.contactId))
-    .where(
-      scoped(
-        schema.turno.organizationId,
-        organizationId,
-        and(gt(schema.turno.inicio, new Date(rango.desde.getTime() - 1)), lt(schema.turno.inicio, rango.hasta))
-      )
-    )
-    .orderBy(asc(schema.turno.inicio), asc(schema.turno.createdAt));
+  const ahora = new Date();
+  const filas = await turnosEntre(organizationId, rango.desde, rango.hasta);
 
   // Las visitas de cada paciente antes de este día (Asistió).
   const contactos = [...new Set(filas.map((f) => f.t.contactId))];
@@ -807,8 +1037,6 @@ export async function turnosDelDia(organizationId: string, fecha: string) {
   }
 
   const bloqueos = await listarBloqueos(organizationId, rango.desde, rango.hasta);
-  const horaDe = (d: Date) =>
-    new Intl.DateTimeFormat("es-AR", { timeZone: zona, hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(d);
   const turnos: TurnoDelDia[] = filas.map((f) => ({
     id: f.t.id,
     oportunidadId: f.t.oportunidadId,
@@ -819,32 +1047,298 @@ export async function turnosDelDia(organizationId: string, fecha: string) {
     telefono: f.telefono,
     tipoNombre: f.t.tipoNombre,
     inicio: f.t.inicio.toISOString(),
-    hora: horaDe(f.t.inicio),
+    hora: horaDeZona(f.t.inicio, zona),
+    desde: minutoEnZona(f.t.inicio, zona),
     duracionMinutos: f.t.duracionMinutos,
     estado: f.estado,
     canal: f.t.canal,
     notas: f.t.notas,
+    sobreturno: f.t.sobreturno,
+    origen: f.origen,
     visitasAntes: visitas.get(f.t.contactId) ?? 0,
   }));
   const diaSemana = (["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const)[new Date(`${fecha}T12:00:00Z`).getUTCDay()]!;
-  return {
-    fecha,
-    hoy: dayIsoInTz(new Date(), zona),
-    zonaHoraria: zona,
-    tipos: config.tipos.map((t) => ({ id: t.id, nombre: t.nombre, duracionMinutos: t.duracionMinutos, porDefecto: t.porDefecto, profesionales: t.profesionales })),
-    profesionales: config.profesionales
-      .filter((p) => p.activo || turnos.some((t) => t.profesionalId === p.id))
-      .map((p) => ({
+  const profesionales = config.profesionales
+    .filter((p) => p.activo || turnos.some((t) => t.profesionalId === p.id))
+    .map((p) => {
+      const agenda = agendaDe(p, config.ajustes.pasoMinutos);
+      const celdas = celdasDelDia({ fecha, agenda, zona });
+      const grilla = Boolean(p.grilla[diaSemana]?.length);
+      const ocupados = ocupadosEnMemoria(p.id, filas, bloqueos);
+      const libres = new Set(celdasLibres(celdas, ocupados).map((c) => c.inicio));
+      const atencion = atencionDelDia(celdas, p.horario[diaSemana] ?? [], grilla, zona);
+      return {
         id: p.id,
         nombre: p.nombre,
         activo: p.activo,
+        orden: p.orden,
         franjas: p.horario[diaSemana] ?? [],
+        usaGrilla: grilla,
+        atencion,
+        horarioTexto: horarioTexto(atencion, celdas, grilla),
+        celdas: celdas.map((c) => ({
+          inicio: c.inicio,
+          desde: minutoEnZona(new Date(c.inicio), zona),
+          minutos: c.minutos,
+          tipos: c.tipos,
+          libre: libres.has(c.inicio) && Date.parse(c.inicio) + c.minutos * 60_000 > ahora.getTime(),
+        })),
         turnos: turnos.filter((t) => t.profesionalId === p.id),
         bloqueos: bloqueos
           .filter((b) => b.profesionalId === null || b.profesionalId === p.id)
-          .map((b) => ({ ...b, desdeHora: horaDe(new Date(b.desde)), hastaHora: horaDe(new Date(b.hasta)) })),
-      })),
+          .map((b) => ({
+            ...b,
+            desdeHora: horaDeZona(new Date(b.desde), zona),
+            hastaHora: horaDeZona(new Date(b.hasta), zona),
+            ...((m) => ({ minDesde: m.desde, minHasta: m.hasta }))(minutosDentro(new Date(b.desde), new Date(b.hasta), rango, zona)),
+          })),
+      };
+    });
+  const marcas = profesionales.flatMap((p) => [
+    ...p.atencion,
+    ...p.turnos.map((t) => ({ desde: t.desde, hasta: t.desde + t.duracionMinutos })),
+  ]);
+  return {
+    fecha,
+    hoy: dayIsoInTz(ahora, zona),
+    ahora: ahora.toISOString(),
+    zonaHoraria: zona,
+    ventana: ventana(marcas),
+    tipos: tiposParaPantalla(config),
+    profesionales,
   };
+}
+
+/** El lunes de la semana de una fecha. */
+function lunesDe(fecha: string): string {
+  const dia = new Date(`${fecha}T12:00:00Z`).getUTCDay();
+  return addDaysISO(fecha, -((dia + 6) % 7));
+}
+
+/** Los días de la semana que se muestran: de lunes a viernes, más sábado y domingo si alguien atiende o hay turnos. */
+function diasVisibles(config: Configuracion, conTurnos: ReadonlySet<number>): number[] {
+  const finDeSemana = [5, 6].filter((i) => {
+    const clave = i === 5 ? "sat" : "sun";
+    return conTurnos.has(i) || config.profesionales.some((p) => p.activo && ((p.horario[clave] ?? []).length || p.grilla[clave]?.length));
+  });
+  return [0, 1, 2, 3, 4, ...finDeSemana];
+}
+
+export async function turnosDeLaSemana(organizationId: string, fecha: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(fecha)) throw new TurnoError(422, "invalid_body", "Fecha inválida");
+  const config = await leerConfiguracion(organizationId);
+  const zona = config.ajustes.zonaHoraria;
+  const lunes = lunesDe(fecha);
+  const domingo = addDaysISO(lunes, 6);
+  const rango = rangoUtc(lunes, domingo, zona);
+  const [filas, bloqueos] = await Promise.all([turnosEntre(organizationId, rango.desde, rango.hasta), listarBloqueos(organizationId, rango.desde, rango.hasta)]);
+  const conTurnos = new Set(filas.map((f) => (new Date(`${dayIsoInTz(f.t.inicio, zona)}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const activos = config.profesionales.filter((p) => p.activo || filas.some((f) => f.t.profesionalId === p.id));
+  const dias = diasVisibles(config, conTurnos).map((i) => {
+    const dia = addDaysISO(lunes, i);
+    const r = rangoUtc(dia, dia, zona);
+    const delDia = filas.filter((f) => f.t.inicio >= r.desde && f.t.inicio < r.hasta);
+    const diaSemana = (["mon", "tue", "wed", "thu", "fri", "sat", "sun"] as const)[i]!;
+    return {
+      fecha: dia,
+      profesionales: activos.map((p) => {
+        const celdas = celdasDelDia({ fecha: dia, agenda: agendaDe(p, config.ajustes.pasoMinutos), zona });
+        const grilla = Boolean(p.grilla[diaSemana]?.length);
+        return {
+          id: p.id,
+          atencion: atencionDelDia(celdas, p.horario[diaSemana] ?? [], grilla, zona),
+          turnos: delDia
+            .filter((f) => f.t.profesionalId === p.id && f.estado !== "perdido")
+            .map((f) => ({
+              id: f.t.id,
+              nombre: f.t.nombre,
+              desde: minutoEnZona(f.t.inicio, zona),
+              minutos: f.t.duracionMinutos,
+              estado: f.estado,
+              sobreturno: f.t.sobreturno,
+            })),
+          bloqueos: bloqueos
+            .filter((b) => (b.profesionalId === null || b.profesionalId === p.id) && Date.parse(b.desde) < r.hasta.getTime() && Date.parse(b.hasta) > r.desde.getTime())
+            .map((b) => ({ id: b.id, motivo: b.motivo, ...minutosDentro(new Date(b.desde), new Date(b.hasta), r, zona) })),
+        };
+      }),
+    };
+  });
+  const marcas = dias.flatMap((d) => d.profesionales.flatMap((p) => [...p.atencion, ...p.turnos.map((t) => ({ desde: t.desde, hasta: t.desde + t.minutos }))]));
+  return {
+    desde: lunes,
+    hasta: dias.at(-1)?.fecha ?? addDaysISO(lunes, 4),
+    hoy: dayIsoInTz(new Date(), zona),
+    ventana: ventana(marcas),
+    profesionales: activos.map((p) => ({ id: p.id, nombre: p.nombre, orden: p.orden })),
+    dias,
+  };
+}
+
+/** Un bloqueo en palabras para el mes: «Congreso desde las 12:00». */
+function bloqueoEnPalabras(b: Bloqueo, dia: { desde: Date; hasta: Date }, zona: string): string {
+  const desde = new Date(b.desde);
+  const hasta = new Date(b.hasta);
+  const quien = b.motivo?.trim() || "Bloqueado";
+  const empiezaAntes = desde <= dia.desde;
+  const terminaDespues = hasta >= dia.hasta;
+  if (empiezaAntes && terminaDespues) return quien;
+  if (empiezaAntes) return `${quien} hasta las ${sinCero(horaDeZona(hasta, zona))}`;
+  if (terminaDespues) return `${quien} desde las ${sinCero(horaDeZona(desde, zona))}`;
+  return `${quien} de ${sinCero(horaDeZona(desde, zona))} a ${sinCero(horaDeZona(hasta, zona))}`;
+}
+
+export async function turnosDelMes(organizationId: string, mes: string) {
+  if (!/^\d{4}-\d{2}$/.test(mes)) throw new TurnoError(422, "invalid_body", "Mes inválido (AAAA-MM)");
+  const config = await leerConfiguracion(organizationId);
+  const zona = config.ajustes.zonaHoraria;
+  const ahora = new Date();
+  const hoy = dayIsoInTz(ahora, zona);
+  const primero = `${mes}-01`;
+  const ultimo = addDaysISO(`${addDaysISO(primero, 32).slice(0, 7)}-01`, -1);
+  const desde = lunesDe(primero);
+  const hasta = addDaysISO(lunesDe(ultimo), 6);
+  const rango = rangoUtc(desde, hasta, zona);
+  const [filas, bloqueos] = await Promise.all([turnosEntre(organizationId, rango.desde, rango.hasta), listarBloqueos(organizationId, rango.desde, rango.hasta)]);
+  const conTurnos = new Set(filas.map((f) => (new Date(`${dayIsoInTz(f.t.inicio, zona)}T12:00:00Z`).getUTCDay() + 6) % 7));
+  const columnas = diasVisibles(config, conTurnos);
+  const activos = config.profesionales.filter((p) => p.activo);
+  const semanas = Math.round((Date.parse(`${hasta}T12:00:00Z`) - Date.parse(`${desde}T12:00:00Z`)) / 86_400_000 + 1) / 7;
+
+  const dias = [];
+  for (let s = 0; s < semanas; s++) {
+    for (const i of columnas) {
+      const dia = addDaysISO(desde, s * 7 + i);
+      const r = rangoUtc(dia, dia, zona);
+      const delDia = filas.filter((f) => f.t.inicio >= r.desde && f.t.inicio < r.hasta);
+      const bloqueosDia = bloqueos.filter((b) => Date.parse(b.desde) < r.hasta.getTime() && Date.parse(b.hasta) > r.desde.getTime());
+      const feriado = bloqueosDia.find((b) => b.profesionalId === null && Date.parse(b.desde) <= r.desde.getTime() && Date.parse(b.hasta) >= r.hasta.getTime());
+      const pasado = dia < hoy;
+      dias.push({
+        fecha: dia,
+        delMes: dia.slice(0, 7) === mes,
+        feriado: feriado ? feriado.motivo?.trim() || "Feriado" : null,
+        profesionales: feriado
+          ? []
+          : activos.map((p) => {
+              const celdas = celdasDelDia({ fecha: dia, agenda: agendaDe(p, config.ajustes.pasoMinutos), zona });
+              const suyos = bloqueosDia.filter((b) => b.profesionalId === null || b.profesionalId === p.id);
+              const sinBloqueo = celdasLibres(celdas, suyos.map((b) => ({ desde: b.desde, hasta: b.hasta })));
+              const ocupados = ocupadosEnMemoria(p.id, delDia, suyos);
+              const dados = delDia.filter((f) => f.t.profesionalId === p.id && ocupa(f.estado)).length;
+              const minimo = dia === hoy ? ahora : undefined;
+              // Hoy, cuando ya pasaron todos sus lugares, no hay libres que contar.
+              const terminado = celdas.every((c) => minimo && Date.parse(c.inicio) < minimo.getTime());
+              const libres = pasado || terminado ? null : celdasLibres(celdas, ocupados, minimo).length;
+              // Los tipos que entran en menos de la mitad de los horarios fijos (la primera vez): cuántos quedan.
+              const escasos = pasado || terminado
+                ? []
+                : config.tipos
+                    .filter((t) => {
+                      if (!daElTipo(t, p.id) || !celdas.some((c) => c.tipos.length)) return false;
+                      const admiten = celdas.filter((c) => !c.tipos.length || c.tipos.includes(t.id)).length;
+                      return admiten * 2 < celdas.length;
+                    })
+                    .map((t) => ({
+                      nombre: t.nombre,
+                      n: iniciosDelDia({
+                        fecha: dia,
+                        horario: p.horario,
+                        grilla: p.grilla,
+                        tipoId: t.id,
+                        zona,
+                        pasoMinutos: p.pasoMinutos ?? config.ajustes.pasoMinutos,
+                        duracionMinutos: duracionCon(t, p.id),
+                      }).filter((ini) => {
+                        if (minimo && Date.parse(ini) < minimo.getTime()) return false;
+                        const fin = Date.parse(ini) + duracionCon(t, p.id) * 60_000;
+                        return !ocupados.some((o) => Date.parse(ini) < Date.parse(o.hasta) && Date.parse(o.desde) < fin);
+                      }).length,
+                    }));
+              const bloqueo = suyos[0] ? bloqueoEnPalabras(suyos[0], r, zona) : null;
+              return { id: p.id, atiende: celdas.length > 0, capacidad: sinBloqueo.length, dados, libres, escasos, bloqueo };
+            }),
+      });
+    }
+  }
+  return {
+    mes,
+    hoy,
+    columnas,
+    profesionales: activos.map((p) => ({ id: p.id, nombre: p.nombre, orden: p.orden })),
+    dias,
+  };
+}
+
+/** v11 — Los próximos turnos libres para darlos a mano: sin aviso mínimo y mirando hasta 90 días. */
+export async function proximosLibres(organizationId: string, input: { tipoId: string; profesionalId: string | null; cuantos: number; ahora?: Date }) {
+  const config = await leerConfiguracion(organizationId);
+  const tipo = config.tipos.find((t) => t.id === input.tipoId);
+  if (!tipo) throw new TurnoError(404, "not_found", "Ese tipo de consulta no existe");
+  const ids = input.profesionalId ? [input.profesionalId] : config.profesionales.filter((p) => p.activo).map((p) => p.id);
+  const ahora = input.ahora ?? new Date();
+  const zona = config.ajustes.zonaHoraria;
+  const hoy = dayIsoInTz(ahora, zona);
+  // De a dos semanas, hasta juntar los pedidos: casi siempre alcanza con la primera vuelta.
+  const out: { inicio: string; profesionalId: string; duracionMinutos: number }[] = [];
+  for (let desde = hoy, vuelta = 0; out.length < input.cuantos && vuelta < 7; desde = addDaysISO(desde, 14), vuelta++) {
+    const libres = await huecosLibres(organizationId, {
+      config,
+      profesionalIds: ids,
+      tipo,
+      desdeFecha: desde,
+      hastaFecha: addDaysISO(desde, 13),
+      ahora,
+      equipo: { horizonteDias: 98 },
+    });
+    out.push(...libres.slice(0, input.cuantos - out.length));
+  }
+  return out;
+}
+
+// ─── El estado del turno ────────────────────────────────────────────────
+
+export const ACCIONES_TURNO = ["confirmar", "asistio", "ausente", "cancelar", "deshacer"] as const;
+export type AccionTurno = (typeof ACCIONES_TURNO)[number];
+
+const DESTINO: Record<AccionTurno, EstadoOportunidad> = {
+  confirmar: "reservo",
+  asistio: "compro",
+  ausente: "no_calificado",
+  cancelar: "perdido",
+  deshacer: "reservo",
+};
+
+/**
+ * v11 — Confirmar, Asistió, Ausente, Cancelar y Deshacer desde la agenda. El
+ * estado vive en la oportunidad; Deshacer un Ausente o un Cancelado vuelve a
+ * ocupar el horario, así que se fija antes que siga libre.
+ */
+export async function cambiarEstadoTurno(organizationId: string, turnoId: string, accion: AccionTurno, actor: Actor) {
+  const [t] = await getDb()
+    .select({ turno: schema.turno, estado: schema.oportunidad.estado })
+    .from(schema.turno)
+    .innerJoin(schema.oportunidad, eq(schema.oportunidad.id, schema.turno.oportunidadId))
+    .where(scoped(schema.turno.organizationId, organizationId, eq(schema.turno.id, turnoId)))
+    .limit(1);
+  if (!t) throw new TurnoError(404, "not_found", "Ese turno no existe");
+  if (accion === "confirmar" && t.estado !== "visito") throw new TurnoError(409, "estado", "Ese turno no está en Preagenda");
+  if (accion === "deshacer" && !["compro", "no_calificado", "perdido"].includes(t.estado)) {
+    throw new TurnoError(409, "estado", "No hay nada que deshacer");
+  }
+  const vuelveAOcupar = !ocupa(t.estado) && ocupa(DESTINO[accion]) && !t.turno.sobreturno;
+  if (vuelveAOcupar) {
+    const { zonaHoraria } = await leerAjustes(organizationId);
+    const fecha = dayIsoInTz(t.turno.inicio, zonaHoraria);
+    const rango = rangoUtc(fecha, fecha, zonaHoraria);
+    const fin = new Date(t.turno.inicio.getTime() + t.turno.duracionMinutos * 60_000);
+    const ocupados = await ocupadosDe(getDb(), organizationId, t.turno.profesionalId, rango.desde, rango.hasta, t.turno.id);
+    if (ocupados.some((o) => t.turno.inicio < new Date(o.hasta) && new Date(o.desde) < fin)) {
+      throw new TurnoError(409, "sin_lugar", "Ese horario ya se dio a otro paciente: reprogramalo o dalo como sobreturno");
+    }
+  }
+  const fila = await cambiarEstadoOportunidad({ organizationId, oportunidadId: t.turno.oportunidadId, destino: DESTINO[accion], actor });
+  return { estado: fila?.estado ?? DESTINO[accion], contactId: t.turno.contactId };
 }
 
 /** El turno de una oportunidad (para mostrarlo en su página). */
