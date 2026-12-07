@@ -2,7 +2,7 @@ import { eq, gte, lt, sql } from "drizzle-orm";
 import { comparable, type Comparable } from "@/lib/analytics";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
-import type { ResolvedPeriod } from "./period";
+import { median, type ResolvedPeriod } from "./period";
 import { notLabContact } from "./shared";
 
 /**
@@ -21,6 +21,8 @@ export type TurnosResultadosDto = {
   /** Ausentes sobre (vinieron + ausentes), en %; null sin base. */
   ausentismo: number | null;
   cobradoCentavos: Comparable;
+  /** Mediana, en minutos, desde el primer mensaje del paciente hasta la primera respuesta (IA o recepción); null sin casos. */
+  primeraRespuestaMin: number | null;
   porDoctor: { nombre: string; turnos: number; vinieron: number; ausentes: number; cobradoCentavos: number }[];
   origenPorMes: { mes: string; origenes: { origen: string; n: number }[] }[];
 };
@@ -71,6 +73,24 @@ async function numeros(org: string, desde: Date, hasta: Date) {
   };
 }
 
+/** Mediana del tiempo hasta la primera respuesta, de los chats que empezaron en el período. */
+async function primeraRespuesta(org: string, desde: Date, hasta: Date): Promise<number | null> {
+  const c = schema.conversation;
+  const primerEntrante = sql`(select min(m1."created_at") from "message" m1 where m1."conversation_id" = ${c.id} and m1."direction" = 'in')`;
+  const filas = await getDb()
+    .select({
+      segundos: sql<number | null>`extract(epoch from (
+        (select min(m2."created_at") from "message" m2
+          where m2."conversation_id" = ${c.id} and m2."direction" = 'out' and m2."created_at" > ${primerEntrante})
+        - ${primerEntrante}))`,
+    })
+    .from(c)
+    .where(scoped(c.organizationId, org, sql`${c.isTest} = false`, gte(c.createdAt, desde), lt(c.createdAt, hasta), notLabContact(c.contactId)));
+  const v = filas.map((f) => (f.segundos === null ? null : Number(f.segundos))).filter((x): x is number => x !== null && x >= 0);
+  const m = median(v);
+  return m === null ? null : Math.round(m / 60);
+}
+
 async function origenPorMes(org: string, zona: string, ahora: Date) {
   const mes = sql<string>`to_char(date_trunc('month', ${schema.oportunidad.createdAt} at time zone ${zona}), 'YYYY-MM')`;
   const desde = new Date(Date.UTC(ahora.getUTCFullYear(), ahora.getUTCMonth() - 5, 1));
@@ -87,10 +107,11 @@ async function origenPorMes(org: string, zona: string, ahora: Date) {
 }
 
 export async function turnosDelPeriodo(org: string, p: ResolvedPeriod, ahora = new Date()): Promise<TurnosResultadosDto> {
-  const [actual, antes, meses] = await Promise.all([
+  const [actual, antes, meses, respuesta] = await Promise.all([
     numeros(org, p.start, p.end),
     numeros(org, p.previousStart, p.previousEnd),
     origenPorMes(org, p.timezone, ahora),
+    primeraRespuesta(org, p.start, p.end),
   ]);
   const base = actual.vinieron + actual.ausentes;
   return {
@@ -101,6 +122,7 @@ export async function turnosDelPeriodo(org: string, p: ResolvedPeriod, ahora = n
     ausentes: actual.ausentes,
     ausentismo: base ? Math.round((actual.ausentes / base) * 100) : null,
     cobradoCentavos: comparable(actual.cobrado, antes.cobrado),
+    primeraRespuestaMin: respuesta,
     porDoctor: actual.doctores.map((d) => ({ nombre: d.nombre, turnos: d.turnos, vinieron: d.vinieron, ausentes: d.ausentes, cobradoCentavos: d.cobrado })),
     origenPorMes: meses,
   };

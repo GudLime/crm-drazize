@@ -319,6 +319,7 @@ export function DetalleBloqueo({
 export function ConfirmarMover({
   turno,
   desde,
+  profesional,
   fecha,
   zona,
   onCerrar,
@@ -326,6 +327,8 @@ export function ConfirmarMover({
 }: {
   turno: TurnoDia;
   desde: number;
+  /** Si pasa a otro doctor. */
+  profesional: { id: string; nombre: string } | null;
   fecha: string;
   zona: string;
   onCerrar: () => void;
@@ -339,7 +342,7 @@ export function ConfirmarMover({
     const res = await fetch(`/api/turnos/${turno.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ inicio: instante(fecha, desde, zona), profesionalId: turno.profesionalId }),
+      body: JSON.stringify({ inicio: instante(fecha, desde, zona), profesionalId: profesional?.id ?? turno.profesionalId }),
     }).catch(() => null);
     setEnviando(false);
     if (!res?.ok) {
@@ -347,7 +350,7 @@ export function ConfirmarMover({
       onCerrar();
       return;
     }
-    avisar(`${turno.nombre}: pasó a las ${aHora(desde)}`);
+    avisar(`${turno.nombre}: pasó a las ${aHora(desde)}${profesional ? ` con ${profesional.nombre}` : ""}`);
     onCerrar();
     await onCambio();
   }
@@ -356,7 +359,20 @@ export function ConfirmarMover({
     <Ventana titulo={`¿Mover el turno de ${turno.nombre}?`} detalle={conMayuscula(fechaLarga(fecha))} onCerrar={onCerrar}>
       <div className="space-y-4">
         <p className="text-sm text-text-2">
-          De las {aHora(turno.desde)} a las <strong>{aHora(desde)}</strong>. Si ya le confirmaron el horario, avisale al paciente del cambio.
+          {desde === turno.desde ? (
+            <>A las {aHora(desde)}, ahora </>
+          ) : (
+            <>
+              De las {aHora(turno.desde)} a las <strong>{aHora(desde)}</strong>
+              {profesional ? ", " : ""}
+            </>
+          )}
+          {profesional ? (
+            <>
+              con <strong>{profesional.nombre}</strong>
+            </>
+          ) : null}
+          . Si ya le confirmaron el turno, avisale al paciente del cambio.
         </p>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" onClick={onCerrar}>
