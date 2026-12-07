@@ -20,7 +20,9 @@ import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
-import { etiquetaVence, porVencer } from "@/lib/filtros-bandeja";
+import { etiquetaVence, necesitaRespuesta, porVencer } from "@/lib/filtros-bandeja";
+import { useVocabulario } from "@/components/vocabulario";
+import type { PestanaBandeja } from "@/lib/motor/config";
 import { Select } from "@/components/ui/select";
 
 /* Puntos de etapa: los tokens del tema, no hex copiados del tema claro —
@@ -125,7 +127,11 @@ export function ConversationList({
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
   // v8 — «Abiertos | Cerrados»: Cerrados es el archivo de las oportunidades
   // cerradas. «No leídas» pasó al menú «Filtrar».
-  const [filter, setFilter] = useState<"abiertos" | "cerrados">("abiertos");
+  // v11 — Un cliente puede pedir otras pestañas (Necesitan respuesta, Derivadas por la IA, Todas, Cerrados).
+  const voc = useVocabulario();
+  const pestanasDelCliente = voc.bandeja.pestanas;
+  const etiquetas = voc.bandeja.etiquetas;
+  const [filter, setFilter] = useState<"abiertos" | PestanaBandeja>(pestanasDelCliente?.[0] ?? "abiertos");
   const [soloNoLeidas, setSoloNoLeidas] = useState(false);
   const iconosOrigen = useIconosDeOrigen();
   const [soloPorVencer, setSoloPorVencer] = useState(false);
@@ -240,12 +246,27 @@ export function ConversationList({
   const unreadCount = inInbox.filter((c) => c.unreadCount > 0).length;
   const cerrados = filtrado.filter((c) => c.oportunidad?.archivada);
   const abiertos = filtrado.filter((c) => !c.oportunidad?.archivada);
-  const visible = filter === "cerrados" ? cerrados : abiertos;
+  const porPestana: Record<typeof filter, ConversationDto[]> = {
+    abiertos,
+    todas: abiertos,
+    cerrados,
+    necesitan_respuesta: abiertos.filter((c) => necesitaRespuesta(c)),
+    derivadas: abiertos.filter((c) => c.handoffAt !== null),
+  };
+  const NOMBRE_PESTANA: Record<typeof filter, string> = {
+    abiertos: "Abiertos",
+    todas: "Todas",
+    cerrados: "Cerrados",
+    necesitan_respuesta: "Necesitan respuesta",
+    derivadas: "Derivadas por la IA",
+  };
+  const visible = porPestana[filter];
   visibleRef.current = visible.map((c) => c.id);
-  const pestanas: { id: typeof filter; label: string; count: number }[] = [
-    { id: "abiertos", label: "Abiertos", count: abiertos.length },
-    { id: "cerrados", label: "Cerrados", count: cerrados.length },
-  ];
+  const pestanas: { id: typeof filter; label: string; count: number }[] = (pestanasDelCliente ?? ["abiertos", "cerrados"]).map((id) => ({
+    id,
+    label: NOMBRE_PESTANA[id],
+    count: porPestana[id].length,
+  }));
   const nFiltros =
     (stage !== "all" ? 1 : 0) +
     (soloPorVencer ? 1 : 0) +
@@ -361,7 +382,22 @@ export function ConversationList({
           se ve abajo como etiquetas que se quitan con ✕. */}
       <div className="border-b px-4">
         <div className="flex items-center gap-4">
-          <div role="tablist" aria-label="Qué conversaciones ver" className="flex items-center gap-4">
+          {pestanas.length > 2 ? (
+            // v11 — Con más de dos vistas no entran como pestañas: se elige en un menú, como en el prototipo.
+            <Select
+              aria-label="Qué conversaciones ver"
+              value={filter}
+              onValueChange={(v) => setFilter(v as typeof filter)}
+              className="my-2 h-8 w-auto min-w-0 text-[13px] font-semibold"
+            >
+              {pestanas.map((f) => (
+                <option key={f.id} value={f.id}>
+                  {f.label} · {f.count}
+                </option>
+              ))}
+            </Select>
+          ) : (
+          <div role="tablist" aria-label="Qué conversaciones ver" className="flex min-w-0 items-center gap-4">
             {pestanas.map((f) => (
               <button
                 key={f.id}
@@ -381,6 +417,7 @@ export function ConversationList({
               </button>
             ))}
           </div>
+          )}
 
           <div ref={menuRef} className="relative ml-auto">
             <button
@@ -527,7 +564,11 @@ export function ConversationList({
             nFiltros === 0 &&
             !conversations.some((c) => c.channel === inbox)
               ? `Nadie ha escrito por ${CHANNEL_LABEL[inbox]} todavía.`
-              : "Sin resultados para este filtro."}
+              : !query && nFiltros === 0 && filter === "necesitan_respuesta"
+                ? "Ningún chat espera respuesta."
+                : !query && nFiltros === 0 && filter === "derivadas"
+                  ? "La IA no derivó ningún chat."
+                  : "Sin resultados para este filtro."}
           </p>
         ) : (
           <ul>
@@ -654,7 +695,17 @@ export function ConversationList({
                         {c.handoffAt && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
                             <UserRound className="h-3 w-3" strokeWidth={1.7} />
-                            Atención humana
+                            {etiquetas ? "IA derivó" : "Atención humana"}
+                          </span>
+                        )}
+                        {etiquetas && c.oportunidad?.estado === "visito" && !c.oportunidad.archivada && (
+                          <span className="inline-flex items-center rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
+                            Pide turno
+                          </span>
+                        )}
+                        {etiquetas && c.contact.paciente && (
+                          <span className="inline-flex items-center rounded-full border border-success-soft bg-success-tint px-2 py-0.5 text-[11px] font-medium text-success-text">
+                            Paciente
                           </span>
                         )}
                       </span>

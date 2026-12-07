@@ -29,6 +29,8 @@ import {
   formatRemainingLong,
 } from "./helpers";
 import { QuoteBlock } from "./quote-block";
+import { ConfirmarTurno } from "@/components/turnos/confirmar-turno";
+import { useHistorialPaciente } from "@/components/turnos/paciente-turnos";
 import { TemplateSender } from "./template-sender";
 import { validarImagenAdjunta } from "@/lib/imagen-adjunta";
 import { EmojiPicker } from "./emoji-picker";
@@ -53,6 +55,7 @@ export function Composer({
   onReplyChange,
   children,
   onNota,
+  turnos = false,
 }: {
   conversation: ConversationDto;
   onSend: (text: string, replyTo: MessageDto | null) => Promise<string | null>;
@@ -68,6 +71,8 @@ export function Composer({
    * Devuelve el error a mostrar, o `null`.
    */
   onNota?: (texto: string) => Promise<string | null>;
+  /** v11 — Con Turnos, la pestaña «Confirmar turno». */
+  turnos?: boolean;
 }) {
   // 051 — Lo que quedó escrito en esta conversación vuelve al regresar a ella.
   const [text, setText] = useState(() => leerBorrador("responder", conversation.id));
@@ -100,7 +105,9 @@ export function Composer({
   const [activa, setActiva] = useState(0);
   const [cerradoEn, setCerradoEn] = useState<number | null>(null);
   // 050 — Responder al cliente o anotar para el equipo.
-  const [modo, setModo] = useState<"responder" | "nota">("responder");
+  const [modo, setModo] = useState<"responder" | "nota" | "confirmar">("responder");
+  // v11 — El próximo turno, para `{doctor}`, `{dia}` y `{hora}` de las respuestas rápidas.
+  const historial = useHistorialPaciente(conversation.contact.id, 0, turnos);
   const notaRef = useRef<HTMLTextAreaElement>(null);
   // 055 · D3 — Alt+R escribe una respuesta y Alt+N una nota interna, también
   // con el foco en la caja. Con un diálogo abierto no actúan.
@@ -231,7 +238,18 @@ export function Composer({
   function elegirRespuesta(r: RespuestaRapida) {
     const el = taRef.current;
     if (!el || !token) return;
-    const insercion = rellenarVariables(r.texto, conversation.contact.name);
+    const proximo = historial?.proximo;
+    const insercion = rellenarVariables(
+      r.texto,
+      conversation.contact.name,
+      proximo
+        ? {
+            doctor: proximo.profesional,
+            dia: new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" }).format(new Date(proximo.inicio)),
+            hora: new Intl.DateTimeFormat("es-AR", { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(proximo.inicio)),
+          }
+        : null
+    );
     const next = aplicarRespuesta(text, token.inicio, el.selectionStart, insercion);
     emojiCaret.current = next.cursor;
     setText(next.texto);
@@ -537,14 +555,14 @@ export function Composer({
   // cerrada no hay nada que ofrecer, solo decir qué pasa y qué lo arregla.
   // 050 — Las pestañas van arriba en TODAS las ramas: anotar no depende de
   // la ventana de Meta, y con la ventana cerrada es cuando más se necesita.
-  const pestanas = onNota ? (
+  const opciones: (readonly ["responder" | "nota" | "confirmar", string])[] = [
+    ["responder", "Responder"],
+    ...(onNota ? [["nota", "Nota interna"] as const] : []),
+    ...(turnos ? [["confirmar", "Confirmar turno"] as const] : []),
+  ];
+  const pestanas = opciones.length > 1 ? (
     <div role="tablist" aria-label="Qué escribir" className="mb-2 flex gap-1">
-      {(
-        [
-          ["responder", "Responder"],
-          ["nota", "Nota interna"],
-        ] as const
-      ).map(([valor, etiqueta]) => (
+      {opciones.map(([valor, etiqueta]) => (
         <button
           key={valor}
           type="button"
@@ -579,6 +597,24 @@ export function Composer({
     setGuardandoNota(false);
     if (err) setError(err);
     else setNota("");
+  }
+
+  if (turnos && modo === "confirmar") {
+    return withDropZone(
+      <div className="px-[18px] pb-3.5 pt-2">
+        {pestanas}
+        <ConfirmarTurno
+          contactId={conversation.contact.id}
+          nombre={conversation.contact.name}
+          puedeEscribir={textoLibre}
+          onSend={(t) => onSend(t, null)}
+          onListo={() => {
+            setModo("responder");
+            onSent();
+          }}
+        />
+      </div>
+    );
   }
 
   if (onNota && modo === "nota") {

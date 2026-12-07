@@ -57,11 +57,14 @@ export function OportunidadesResumen({
     >
       {data && (
         <div className="space-y-6">
-          <div className="grid gap-4 md:grid-cols-2">
-            <div className="rounded-lg border border-border p-4">
-              <h3 className="mb-3 text-[14px] font-semibold">Consultas del período por edificio</h3>
-              <Dona porciones={porEdificio} etiquetaCentro="consultas" vacio="Ninguna consulta tiene edificio todavía." />
-            </div>
+          <div className={voc.inmobiliario ? "grid gap-4 md:grid-cols-2" : "grid gap-4"}>
+            {/* v11 — Sin lo inmobiliario no hay edificios. */}
+            {voc.inmobiliario && (
+              <div className="rounded-lg border border-border p-4">
+                <h3 className="mb-3 text-[14px] font-semibold">Consultas del período por edificio</h3>
+                <Dona porciones={porEdificio} etiquetaCentro="consultas" vacio="Ninguna consulta tiene edificio todavía." />
+              </div>
+            )}
             <div className="rounded-lg border border-border p-4">
               <h3 className="mb-3 text-[14px] font-semibold">Consultas del período por origen</h3>
               <Dona porciones={porOrigen} etiquetaCentro="consultas" />

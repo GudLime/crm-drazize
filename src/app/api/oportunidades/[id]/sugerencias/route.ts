@@ -1,5 +1,5 @@
 import { withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { alcanceDe, noEncontrado, puedeVerOportunidad } from "@/server/acceso";
 import { sugerenciasDeOportunidad } from "@/server/sugerencias";
 
@@ -14,5 +14,5 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   const dto = await sugerenciasDeOportunidad(session.organizationId, id);
   if (!dto) return noEncontrado("Esa oportunidad");
   // El admin ve además el link a Configurar plantillas.
-  return Response.json({ ...dto, admin: esAdmin(session.role) });
+  return Response.json({ ...dto, admin: veTodo(session.role) });
 });

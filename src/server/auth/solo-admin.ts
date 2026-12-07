@@ -1,6 +1,6 @@
 import { redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
-import { esAdmin } from "@/lib/auth/roles";
+import { esAdmin, veTodo } from "@/lib/auth/roles";
 
 /**
  * Visibilidad por rol — para las páginas que son solo del admin
@@ -10,4 +10,11 @@ import { esAdmin } from "@/lib/auth/roles";
 export async function soloAdminEnPagina(): Promise<void> {
   const session = await getSessionOrNull();
   if (session && !esAdmin(session.role)) redirect("/inbox");
+}
+
+/** v11 — Para Configuración: entra el admin y el rol de gestión (que ve solo lo suyo). */
+export async function soloGestionEnPagina(): Promise<string | null> {
+  const session = await getSessionOrNull();
+  if (session && !veTodo(session.role)) redirect("/inbox");
+  return session?.role ?? null;
 }

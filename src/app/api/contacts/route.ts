@@ -12,6 +12,8 @@ import { serializeContact } from "@/server/contacts";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
 import { alcanceDe, contactoVisible } from "@/server/acceso";
 import { filtrosContactos } from "@/lib/contactos-lista";
+import { turnosEnabled } from "@/server/turnos/flag";
+import { resumenDeTurnos } from "@/server/turnos/paciente";
 
 export const dynamic = "force-dynamic";
 
@@ -102,8 +104,14 @@ export const GET = withAuth(async (session, req: Request) => {
         .offset((f.pagina - 1) * f.porPagina),
       db.select({ n: sql<number>`count(*)`.mapWith(Number) }).from(c).where(donde),
     ]);
+    // v11 — Con Turnos, cada paciente trae su último y próximo turno, el doctor y el origen.
+    const resumen = turnosEnabled() ? await resumenDeTurnos(session.organizationId, filas.map((x) => x.id)) : null;
     return Response.json({
-      items: filas.map((x) => serializeContact(x, stageByContact.get(x.id) ?? null, priorityByContact.get(x.id) ?? null)),
+      items: filas.map((x) => {
+        const dto = serializeContact(x, stageByContact.get(x.id) ?? null, priorityByContact.get(x.id) ?? null);
+        const r = resumen?.get(x.id);
+        return r ? { ...dto, turnos: r } : dto;
+      }),
       total: cuenta?.n ?? 0,
       pagina: f.pagina,
       porPagina: f.porPagina,

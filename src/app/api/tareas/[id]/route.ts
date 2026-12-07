@@ -4,7 +4,7 @@ import { and, eq } from "drizzle-orm";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { replyWindow } from "@/server/inbox/window";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { borrarTarea, editarTarea, listarTareas, tareaSchema, VentasError } from "@/server/ventas";
 import { accesoATarea, alcanceDe, noEncontrado, prohibido, tareaVisible } from "@/server/acceso";
 
@@ -63,7 +63,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   if (negado) return negado;
   const body = await parseBody(req, tareaSchema);
   if (!body.ok) return body.response;
-  if (!esAdmin(session.role) && body.data.responsableId && body.data.responsableId !== session.userId) {
+  if (!veTodo(session.role) && body.data.responsableId && body.data.responsableId !== session.userId) {
     return prohibido("Solo un admin pasa una tarea a otra persona");
   }
   try {

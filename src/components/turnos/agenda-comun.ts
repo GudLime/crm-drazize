@@ -30,6 +30,8 @@ export type TurnoDia = {
   canal: string;
   notas: string | null;
   sobreturno: boolean;
+  /** Cerrado como ausente (no vino). */
+  ausente: boolean;
   origen: string | null;
   visitasAntes: number;
 };
@@ -96,6 +98,7 @@ export type Semana = {
         desde: number;
         minutos: number;
         estado: string;
+        ausente: boolean;
         sobreturno: boolean;
       }[];
       bloqueos: {
@@ -146,6 +149,12 @@ export const tinte = (color: string, por = 16) => `color-mix(in srgb, ${color} $
 /** Ocupan horario y se ven en la grilla; Cancelado libera y no se muestra. */
 export const SE_VE = new Set(["recibido", "en_charlas", "conoce_informacion", "visito", "reservo", "compro", "no_calificado"]);
 export const PREAGENDA = new Set(["recibido", "en_charlas", "conoce_informacion", "visito"]);
+
+/** ¿Se ve en la grilla? Lo abierto, lo que asistió y el ausente; lo cancelado, no. */
+export const seVe = (t: { estado: string; ausente?: boolean }) => Boolean(t.ausente) || SE_VE.has(t.estado);
+
+/** El estado para pintar: el ausente tiene el suyo aunque esté cerrado como perdido. */
+export const estadoVisual = (t: { estado: string; ausente?: boolean }) => (t.ausente ? "no_calificado" : t.estado);
 
 /** Cómo se pinta un turno según su estado y el color del profesional. */
 export function estiloDeTurno(estado: string, color: string): React.CSSProperties {

@@ -124,7 +124,7 @@ try {
       ],
       tipos: [
         { id: tipoIdDe(P), nombre: P, duracionMinutos: 30, porDefecto: true, profesionales: [] },
-        { id: tipoIdDe(C), nombre: C, duracionMinutos: 30, porDefecto: false, profesionales: [], duraciones: { "Dr. Leandro Azize": 15 } },
+        { id: tipoIdDe(C), nombre: C, duracionMinutos: 30, porDefecto: false, profesionales: [], duraciones: { "Dr. Leandro Azize": 15 }, honorarioCentavos: 9_000_000, honorarios: { "Dr. Leandro Azize": 11_000_000 } },
       ],
     },
   });
@@ -136,6 +136,7 @@ try {
   ok("la grilla vuelve con los tipos por nombre", azize?.grilla?.thu?.length === 15 && azize.grilla.thu[3].tipos.join() === P, JSON.stringify(azize?.grilla?.thu?.slice(0, 4)));
   ok("el control dura 15 con Azize y 30 con los demás", control?.duraciones?.["Dr. Leandro Azize"] === 15 && control?.duracionMinutos === 30, JSON.stringify(control));
   ok("el paso propio queda guardado", ana?.pasoMinutos === 30, JSON.stringify(ana));
+  ok("v11 — el valor del control con Azize queda aparte del general", control?.honorarios?.["Dr. Leandro Azize"] === 11_000_000 && control?.honorarioCentavos === 9_000_000, JSON.stringify(control));
 
   r = await api("/api/turnos/configuracion", {
     method: "PUT",
@@ -230,7 +231,7 @@ try {
   r = await api(`/api/turnos/${rango?.id}/estado`, { method: "PATCH", body: { accion: "deshacer" } });
   ok("Deshacer vuelve a Confirmado", r.status === 200 && r.json?.estado === "reservo", JSON.stringify(r.json));
   r = await api(`/api/turnos/${rango?.id}/estado`, { method: "PATCH", body: { accion: "ausente" } });
-  ok("Ausente", r.status === 200 && r.json?.estado === "no_calificado", JSON.stringify(r.json));
+  ok("Ausente (Cancela con su motivo)", r.status === 200 && r.json?.estado === "perdido", JSON.stringify(r.json));
   r = await manual({ nombre: `Ocupa ${sufijo}`, profesionalId: ana.id, tipoId: primera.id, inicio: utc(DIA, "09:00") });
   const ocupa = r.json?.turno;
   ok("Ausente libera el horario: otro paciente lo toma", r.status === 201, JSON.stringify(r.json));
@@ -267,6 +268,43 @@ try {
   ok("próximo libre: tres primeras con Azize, en horarios de primera vez", proximos.length === 3 && proximos.every((l) => ["8:00", "8:45", "9:30", "10:00", "10:30", "11:15", "11:45"].includes(horaBA(l.inicio)) && l.duracionMinutos === 30), JSON.stringify(proximos));
   r = await api(`/api/turnos/proximos?tipoId=${control.id}`);
   ok("con cualquiera, cada uno con su duración", (r.json?.libres ?? []).every((l) => l.duracionMinutos === (l.profesionalId === azize.id ? 15 : 30)), JSON.stringify(r.json));
+
+  // ── v11: valores, Hoy, tablero, paciente y Resultados ───────────────────
+  r = await api(`/api/turnos/${sobre?.id}/estado`, { method: "PATCH", body: { accion: "asistio" } });
+  ok("v11 — el sobreturno asiste", r.status === 200 && r.json?.estado === "compro", JSON.stringify(r.json));
+  r = await api(`/api/turnos/paciente/${sobre?.contactId}`);
+  ok(
+    "v11 — el paciente: asistió una vez, con Azize, y quedó lo que pagó con él",
+    r.status === 200 && r.json?.asistencias === 1 && r.json?.doctorHabitual === "Dr. Leandro Azize" && r.json?.turnos?.[0]?.importeCentavos === 11_000_000,
+    JSON.stringify(r.json)
+  );
+  r = await api(`/api/turnos/${sobre?.id}/estado`, { method: "PATCH", body: { accion: "deshacer" } });
+  const [sinImporte] = await sql`select importe_centavos from turno where id = ${sobre?.id ?? ""}`;
+  ok("v11 — deshacer borra el importe", r.status === 200 && sinImporte?.importe_centavos === null, JSON.stringify(sinImporte));
+  r = await api(`/api/turnos/${sobre?.id}/estado`, { method: "PATCH", body: { accion: "asistio" } });
+
+  r = await api("/api/hoy");
+  ok(
+    "v11 — Hoy responde con preagendas, chats, confirmaciones y el estado de la plantilla",
+    r.status === 200 && Array.isArray(r.json?.preagendas) && Array.isArray(r.json?.sinResponder) && Array.isArray(r.json?.confirmaciones) && typeof r.json?.plantilla?.estado === "string",
+    JSON.stringify(r.json?.plantilla)
+  );
+  r = await api("/api/hoy/confirmaciones", { method: "POST" });
+  ok("v11 — sin plantilla aprobada no se manda nada: 409", r.status === 409 && r.json?.error?.code === "plantilla_no_lista", JSON.stringify(r.json));
+
+  r = await api("/api/turnos/abiertos");
+  ok("v11 — el tablero trae los turnos abiertos con su doctor", r.status === 200 && (r.json?.turnos ?? []).some((t) => t.profesional && (t.estado === "visito" || t.estado === "reservo")), JSON.stringify(r.json?.turnos?.slice(0, 2)));
+
+  r = await api(`/api/contacts?pagina=1&q=${encodeURIComponent(`Sobreturno ${sufijo}`)}`);
+  const fila = r.json?.items?.[0];
+  ok("v11 — Pacientes: último turno y doctor en la lista", r.status === 200 && fila?.turnos?.doctor === "Dr. Leandro Azize" && Boolean(fila?.turnos?.ultimo), JSON.stringify(fila?.turnos));
+
+  r = await api(`/api/analytics/turnos?desde=${DIA}&hasta=${DIA}`);
+  const azizeRes = r.json?.porDoctor?.find((d) => d.nombre === "Dr. Leandro Azize");
+  ok("v11 — Resultados: lo cobrado y las asistencias por doctor", r.status === 200 && (azizeRes?.cobradoCentavos ?? 0) >= 11_000_000 && (azizeRes?.vinieron ?? 0) >= 1, JSON.stringify(r.json?.porDoctor));
+
+  r = await api("/api/agent/encendido");
+  ok("v11 — el interruptor de la IA responde su estado", r.status === 200 && typeof r.json?.enabled === "boolean", JSON.stringify(r.json));
 } catch (err) {
   ok("sin excepciones", false, String(err?.stack ?? err));
 } finally {
@@ -276,7 +314,7 @@ try {
       body: {
         ajustes: configPrevia.ajustes,
         profesionales: configPrevia.profesionales.map((p) => ({ ...p, grilla: p.grilla ?? {}, pasoMinutos: p.pasoMinutos ?? null })),
-        tipos: configPrevia.tipos.map((t) => ({ ...t, duraciones: t.duraciones ?? {} })),
+        tipos: configPrevia.tipos.map((t) => ({ ...t, duraciones: t.duraciones ?? {}, honorarios: t.honorarios ?? {} })),
       },
     });
     ok("deja la configuración como estaba", r.status === 200, JSON.stringify(r.json));

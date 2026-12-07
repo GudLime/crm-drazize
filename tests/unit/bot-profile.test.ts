@@ -36,6 +36,7 @@ function profileRow(overrides: Partial<AgentProfile> = {}): AgentProfile {
     id: "ap_1",
     organizationId: "org_1",
     enabled: false,
+    encendidoHasta: null,
     name: "Sofi",
     tone: "cálido y directo",
     instructions: "Vendemos limpiezas dentales.",

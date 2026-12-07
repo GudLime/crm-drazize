@@ -1,7 +1,7 @@
 import { eq, isNotNull, or, sql, type SQL } from "drizzle-orm";
 import type { AnyPgColumn } from "drizzle-orm/pg-core";
 import { apiError } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import type { SessionContext } from "@/lib/auth/session";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -25,7 +25,8 @@ import { scoped } from "@/lib/db/tenant";
 export type Alcance = { organizationId: string; userId: string; admin: boolean };
 
 export function alcanceDe(s: SessionContext): Alcance {
-  return { organizationId: s.organizationId, userId: s.userId, admin: esAdmin(s.role) };
+  // v11 — El rol de gestión ve todo, como el admin.
+  return { organizationId: s.organizationId, userId: s.userId, admin: veTodo(s.role) };
 }
 
 /** Respuesta para lo que el operador no puede ver. */

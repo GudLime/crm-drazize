@@ -561,6 +561,20 @@
       "when": 1795637200000,
       "tag": "0079_turnos_agenda",
       "breakpoints": true
+    },
+    {
+      "idx": 80,
+      "version": "7",
+      "when": 1795640800000,
+      "tag": "0080_ia_hasta",
+      "breakpoints": true
+    },
+    {
+      "idx": 81,
+      "version": "7",
+      "when": 1795644400000,
+      "tag": "0081_turnos_valores",
+      "breakpoints": true
     }
   ]
 }

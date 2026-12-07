@@ -89,11 +89,23 @@ export function primerNombre(nombre: string | null | undefined): string {
  * Pura: cambia `{nombre}` por el primer nombre. Sin nombre se quita con el
  * espacio de antes: «Hola {nombre}, ¿qué tal?» → «Hola, ¿qué tal?».
  */
-export function rellenarVariables(texto: string, nombre: string | null | undefined): string {
+export function rellenarVariables(
+  texto: string,
+  nombre: string | null | undefined,
+  /** v11 — El próximo turno del paciente: `{doctor}`, `{dia}` y `{hora}`. Sin turno quedan escritas, para completarlas a mano. */
+  turno?: { doctor: string; dia: string; hora: string } | null
+): string {
   const primero = primerNombre(nombre);
-  return primero
+  let out = primero
     ? texto.replace(/\{\s*nombre\s*\}/giu, primero)
     : texto.replace(/[ \t]*\{\s*nombre\s*\}/giu, "");
+  if (turno) {
+    out = out
+      .replace(/\{\s*doctor\s*\}/giu, turno.doctor)
+      .replace(/\{\s*d[ií]a\s*\}/giu, turno.dia)
+      .replace(/\{\s*hora\s*\}/giu, turno.hora);
+  }
+  return out;
 }
 
 /** Pura: reemplaza el `/atajo` (de `inicio` al cursor) por la respuesta. */

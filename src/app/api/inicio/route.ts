@@ -1,5 +1,5 @@
 import { apiError, withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import type { InicioDto } from "@/lib/inicio";
 import {
   contadoresDeInicio,
@@ -24,7 +24,7 @@ export const dynamic = "force-dynamic";
  */
 export const GET = withAuth(async (session, req: Request) => {
   const org = session.organizationId;
-  const admin = esAdmin(session.role);
+  const admin = veTodo(session.role);
   const pedido = new URL(req.url).searchParams.get("usuario");
   const userId = !pedido || pedido === "me" ? session.userId : pedido;
   if (userId !== session.userId && !admin) {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireSession, UnauthorizedError, type SessionContext } from "@/lib/auth/session";
-import { esAdmin } from "@/lib/auth/roles";
+import { esAdmin, veTodo } from "@/lib/auth/roles";
 
 /** Respuesta de error estándar de la API interna (contrato api.md). */
 export function apiError(
@@ -46,6 +46,20 @@ export function withAdmin<Args extends unknown[]>(
 ): (...args: Args) => Promise<Response> {
   return withAuth(async (session, ...args: Args) => {
     if (!esAdmin(session.role)) return apiError(403, "forbidden", "Solo un admin puede hacer esto");
+    return handler(session, ...args);
+  });
+}
+
+/**
+ * v11 — Como `withAdmin`, pero también deja pasar al rol de gestión: para lo
+ * operativo que no es del miembro (Turnos, respuestas rápidas, plantillas,
+ * orígenes, apariencia, prender la IA).
+ */
+export function withGestion<Args extends unknown[]>(
+  handler: (session: SessionContext, ...args: Args) => Promise<Response>
+): (...args: Args) => Promise<Response> {
+  return withAuth(async (session, ...args: Args) => {
+    if (!veTodo(session.role)) return apiError(403, "forbidden", "Solo el equipo de gestión o un admin puede hacer esto");
     return handler(session, ...args);
   });
 }

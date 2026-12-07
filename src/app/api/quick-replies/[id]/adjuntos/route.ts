@@ -1,5 +1,5 @@
-import { apiError, withAdmin } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
+import { apiError, withGestion } from "@/lib/api";
+import { veTodo } from "@/lib/auth/roles";
 import { agregarAdjunto, QuickReplyError } from "@/server/quick-replies";
 
 export const dynamic = "force-dynamic";
@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /** 0067 — Sumar una foto o un video a la respuesta (multipart `file`): solo quien configura. */
-export const POST = withAdmin(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const POST = withGestion(async (session, req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra edita respuestas rápidas");
   }
   const { id } = await ctx.params;

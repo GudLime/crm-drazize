@@ -1,9 +1,10 @@
 import { redirect } from "next/navigation";
 import { getSessionOrNull } from "@/lib/auth/session";
-import { esAdmin } from "@/lib/auth/roles";
+import { esAdmin, veTodo } from "@/lib/auth/roles";
 import { todayInTz } from "@/lib/time/slots";
 import { getBranding } from "@/server/branding";
 import { agendaEnabled } from "@/server/agenda/flag";
+import { turnosEnabled } from "@/server/turnos/flag";
 import { businessTimezone } from "@/server/analytics/period";
 import { ResultsClient } from "@/components/results/results-client";
 
@@ -33,6 +34,7 @@ export default async function ResultsPage() {
       today={todayInTz(new Date(), timezone)}
       timezone={timezone}
       admin={esAdmin(session.role)}
+      turnos={turnosEnabled() && veTodo(session.role)}
     />
   );
 }

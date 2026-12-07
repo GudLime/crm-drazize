@@ -23,3 +23,45 @@ export function canConfigure(role: string | null | undefined): boolean {
 export function esAdmin(role: string | null | undefined): boolean {
   return canConfigure(role);
 }
+
+/**
+ * v11 — El rol «gestion»: el equipo de un negocio que ve y opera TODO (todos
+ * los chats, contactos y oportunidades, la agenda, Resultados) y prende o
+ * apaga la IA, pero no configura la instancia: ni el agente ni el
+ * Laboratorio, ni la llave de IA, el número, la marca o el equipo. En
+ * Ajustes ve solo lo operativo (`AJUSTES_DE_GESTION`). Lo crea el owner.
+ */
+export const ROL_GESTION = "gestion";
+
+/** Los roles que el owner puede dar al crear o cambiar una cuenta. */
+export const ROLES_ASIGNABLES = [
+  { rol: "member", nombre: "Miembro", detalle: "Ve lo que tiene asignado." },
+  { rol: ROL_GESTION, nombre: "Gestión", detalle: "Ve y gestiona todo. No configura el agente ni las conexiones." },
+] as const;
+
+export function nombreDeRol(role: string | null | undefined): string {
+  if (role === "owner") return "Propietario";
+  if (role === "admin") return "Administrador";
+  if (role === ROL_GESTION) return "Gestión";
+  return "Miembro";
+}
+
+/** v11 — Ve todo (no solo lo asignado): quien configura y el rol de gestión. */
+export function veTodo(role: string | null | undefined): boolean {
+  return canConfigure(role) || role === ROL_GESTION;
+}
+
+/** v11 — Las secciones de Ajustes que el rol de gestión ve y edita. */
+export const AJUSTES_DE_GESTION = [
+  "/settings/turnos",
+  "/settings/quick-replies",
+  "/settings/templates",
+  "/settings/origenes",
+  "/settings/appearance",
+] as const;
+
+/** v11 — ¿Puede entrar a esta sección de Ajustes? */
+export function puedeVerAjuste(role: string | null | undefined, href: string): boolean {
+  if (canConfigure(role)) return true;
+  return role === ROL_GESTION && (AJUSTES_DE_GESTION as readonly string[]).includes(href);
+}

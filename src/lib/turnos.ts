@@ -36,6 +36,23 @@ export type TipoBase = {
   duraciones?: Record<string, number>;
 };
 
+/** v11 — El valor de un tipo con un profesional: el suyo si lo tiene, si no el del tipo. */
+export function honorarioCon(
+  tipo: { honorarioCentavos: number | null; honorarios?: Record<string, number> },
+  profesionalId: string
+): number | null {
+  const propio = tipo.honorarios?.[profesionalId];
+  return typeof propio === "number" && propio > 0 ? propio : tipo.honorarioCentavos;
+}
+
+/** v11 — El último día del mes siguiente a `fecha` (AAAA-MM-DD). */
+export function finDelMesSiguiente(fecha: string): string {
+  const [a, m] = fecha.split("-").map(Number);
+  // Día 0 del mes subsiguiente = último del siguiente.
+  const d = new Date(Date.UTC(a!, m! + 1, 0, 12));
+  return d.toISOString().slice(0, 10);
+}
+
 /** v11 — Lo que dura un tipo con un profesional: la suya si la tiene, si no la del tipo. */
 export function duracionCon(tipo: Pick<TipoBase, "duracionMinutos" | "duraciones">, profesionalId: string): number {
   const propia = tipo.duraciones?.[profesionalId];
@@ -319,9 +336,18 @@ export function iniciosLibres(input: {
 }
 
 /** El último día que se puede dar turno: hoy más la anticipación, en la zona del consultorio. */
-export function horizonte(ahora: Date, zona: string, anticipacionDias: number): { hoy: string; hasta: string } {
+export function horizonte(
+  ahora: Date,
+  zona: string,
+  anticipacionDias: number,
+  /** v11 — Como mucho hasta el fin del mes siguiente. */
+  hastaMesSiguiente = false
+): { hoy: string; hasta: string } {
   const hoy = dayIsoInTz(ahora, zona);
-  return { hoy, hasta: addDaysISO(hoy, anticipacionDias) };
+  const porDias = addDaysISO(hoy, anticipacionDias);
+  if (!hastaMesSiguiente) return { hoy, hasta: porDias };
+  const tope = finDelMesSiguiente(hoy);
+  return { hoy, hasta: porDias < tope ? porDias : tope };
 }
 
 /** ¿El profesional atiende ese día de la semana? Para distinguir «no atiende» de «lleno». */
@@ -507,6 +533,7 @@ export type DatosTurnosParaAgente = {
     politicaCancelacion: string | null;
     anticipacionDias: number;
     avisoMinutos: number;
+    hastaMesSiguiente?: boolean;
   };
   profesionales: readonly { id: string; nombre: string; especialidad: string | null; horario: HorarioSemanal; activo: boolean }[];
   tipos: readonly {
@@ -515,6 +542,7 @@ export type DatosTurnosParaAgente = {
     honorarioCentavos: number | null;
     profesionales: string[];
     duraciones?: Record<string, number>;
+    honorarios?: Record<string, number>;
   }[];
   /** Bloqueos que caen dentro de la anticipación, ya con la fecha del consultorio. */
   ausencias?: readonly { profesional: string | null; desdeFecha: string; hastaFecha: string; motivo: string | null }[];
@@ -552,10 +580,16 @@ export function textoDeTurnosParaAgente(d: DatosTurnosParaAgente): string {
         ? `dura ${enumerar(duraciones.map((x) => `${x.minutos} minutos con ${x.nombre}`))}`
         : `dura ${duraciones[0]?.minutos ?? t.duracionMinutos} minutos`,
     ];
-    const plata = honorarioEnTexto(t.honorarioCentavos);
-    if (plata) partes.push(`cuesta ${plata}`);
     if (!distintas && quienes.length && quienes.length < activos.length) partes.push(`la da ${enumerar(quienes)}`);
     lineas.push(`${t.nombre} en el consultorio: ${enumerar(partes)}.`);
+    // v11 — El valor, en su propia línea: con cada uno si cambia según el profesional.
+    const valores = conQuien.map((p) => ({ nombre: p.nombre, plata: honorarioEnTexto(honorarioCon(t, p.id)) }));
+    const conValor = valores.filter((v): v is { nombre: string; plata: string } => Boolean(v.plata));
+    if (conValor.length && new Set(conValor.map((v) => v.plata)).size > 1) {
+      lineas.push(`Valor de ${t.nombre} en el consultorio: ${enumerar(conValor.map((v) => `${v.plata} con ${v.nombre}`))}.`);
+    } else if (conValor[0]) {
+      lineas.push(`Valor de ${t.nombre} en el consultorio: ${conValor[0].plata}.`);
+    }
   }
   if (a.coberturas?.trim()) lineas.push(`Coberturas del consultorio: ${a.coberturas.trim()}`);
   if (a.edades?.trim()) lineas.push(`Edades que atiende el consultorio: ${a.edades.trim()}`);
@@ -565,7 +599,11 @@ export function textoDeTurnosParaAgente(d: DatosTurnosParaAgente): string {
     const cuando = x.desdeFecha === x.hastaFecha ? `el ${fechaLarga(x.desdeFecha)}` : `del ${fechaLarga(x.desdeFecha)} al ${fechaLarga(x.hastaFecha)}`;
     lineas.push(`${quien} no atiende ${cuando}${x.motivo?.trim() ? ` (${x.motivo.trim()})` : ""}.`);
   }
-  if (a.anticipacionDias > 0) lineas.push(`Turnos del consultorio: se dan hasta con ${a.anticipacionDias} días de anticipación.`);
+  if (a.hastaMesSiguiente) {
+    lineas.push("Turnos del consultorio: se dan solo para este mes y el siguiente, nunca más adelante.");
+  } else if (a.anticipacionDias > 0) {
+    lineas.push(`Turnos del consultorio: se dan hasta con ${a.anticipacionDias} días de anticipación.`);
+  }
   return lineas.length > 1 ? lineas.join("\n") : "";
 }
 

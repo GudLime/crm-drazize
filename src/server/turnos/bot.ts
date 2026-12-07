@@ -147,7 +147,7 @@ async function huecos(
   q: { date: string | null; limit: number; perDay: number; days: number; now: Date }
 ): Promise<{ slots: SpreadSlot[]; query: ConsultaDeHuecos; profesionalDe: Map<number, string> }> {
   const zona = config.ajustes.zonaHoraria;
-  const { hoy, hasta } = horizonte(q.now, zona, config.ajustes.anticipacionDias);
+  const { hoy, hasta } = horizonte(q.now, zona, config.ajustes.anticipacionDias, config.ajustes.hastaMesSiguiente);
   const desdeFecha = q.date ?? hoy;
   const hastaFecha = q.date ?? addDaysISO(hoy, Math.max(0, q.days - 1));
   const dentro = !q.date || (q.date >= hoy && q.date <= hasta);

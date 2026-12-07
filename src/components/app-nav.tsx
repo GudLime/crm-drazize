@@ -21,7 +21,8 @@ import type { Apariencia } from "@/lib/temas";
 import { cn, initials } from "@/lib/utils";
 import { appNavGroups, isNavActive, SETTINGS_ITEM, type NavItem } from "@/lib/nav";
 import { useVocabulario } from "@/components/vocabulario";
-import { canConfigure } from "@/lib/auth/roles";
+import { InterruptorIa } from "@/components/interruptor-ia";
+import { canConfigure, nombreDeRol, veTodo } from "@/lib/auth/roles";
 import { EVENTO_ASIGNACIONES } from "@/lib/asignaciones";
 import type { ObjetoMenuDto } from "@/lib/motor/dto";
 import { signOut } from "@/lib/auth/client";
@@ -370,8 +371,11 @@ export function AppNav({
       <BotonActivarAvisos className={navItemClass(false)} />
       <BotonInstalar className={navItemClass(false)} />
 
+      {/* v11 — La IA, a mano de quien gestiona (si el cliente la pone en el menú). */}
+      {veTodo(role) && vocabulario.menu.interruptorIa && <InterruptorIa className="mb-1.5" />}
+
       {/* Ajustes va abajo, solo: no es trabajo del día. */}
-      {canConfigure(role) && renderItem(SETTINGS_ITEM)}
+      {veTodo(role) && renderItem(SETTINGS_ITEM)}
 
       <div className="mt-1 flex items-center gap-2.5 rounded-sm px-2.5 py-2 hover:bg-accent">
         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-soft text-xs font-bold text-brand-text">
@@ -380,7 +384,7 @@ export function AppNav({
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[13px] font-semibold">{userName}</span>
           <span className="block truncate text-[11px] text-text-3">
-            {role === "owner" ? "Propietario" : "Equipo"} · En línea
+            {nombreDeRol(role)} · En línea
           </span>
         </span>
         <span className="flex shrink-0 items-center">
@@ -453,6 +457,7 @@ function Riel({
   versionTitulo: string;
   onSalir: () => void;
 }) {
+  const vocabularioMovil = useVocabulario();
   const [cuenta, setCuenta] = useState(false);
   const cuentaRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -546,7 +551,8 @@ function Riel({
           {campana}
           <span className="min-w-0 flex-1 truncate">Avisos</span>
         </div>
-        {canConfigure(role) && boton(SETTINGS_ITEM)}
+        {veTodo(role) && vocabularioMovil.menu.interruptorIa && <InterruptorIa />}
+        {veTodo(role) && boton(SETTINGS_ITEM)}
         <div ref={cuentaRef} className="relative">
           <button
             type="button"
@@ -565,7 +571,7 @@ function Riel({
                 {userName}
               </span>
               <span className="block truncate text-[11px] text-text-3">
-                {role === "owner" ? "Propietario" : "Equipo"}
+                {nombreDeRol(role)}
               </span>
             </span>
           </button>
@@ -578,7 +584,7 @@ function Riel({
               <div className="px-2.5 pb-1.5 pt-1">
                 <p className="truncate text-[14px] font-semibold">{userName}</p>
                 <p className="text-[12px] text-text-3">
-                  {role === "owner" ? "Propietario" : "Equipo"} · En línea
+                  {nombreDeRol(role)} · En línea
                 </p>
               </div>
               <div className="flex items-center justify-between rounded-lg px-2.5 py-1.5 text-[13.5px] text-text-2">

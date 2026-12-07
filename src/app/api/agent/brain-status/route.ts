@@ -1,6 +1,4 @@
 import { withAdmin } from "@/lib/api";
-import { getDb, schema } from "@/lib/db";
-import { scoped } from "@/lib/db/tenant";
 import { urlSaludCerebro } from "@/server/brains/config";
 import { isAiConfiguredFor } from "@/lib/ai/provider";
 import { isBotKeyConfigured } from "@/server/bot/auth";
@@ -10,6 +8,7 @@ import {
   getBrainHealth,
 } from "@/server/bot/status";
 import { estadoDelDespacho } from "@/server/dispatch/estado";
+import { leerEncendido } from "@/server/bot/encendido";
 
 export const dynamic = "force-dynamic";
 
@@ -19,13 +18,8 @@ export const dynamic = "force-dynamic";
  * `server/bot/status.ts`.
  */
 export const GET = withAdmin(async (session) => {
-  const db = getDb();
   const [rows, health, aiConfigured, dispatch] = await Promise.all([
-    db
-      .select({ enabled: schema.agentProfile.enabled })
-      .from(schema.agentProfile)
-      .where(scoped(schema.agentProfile.organizationId, session.organizationId))
-      .limit(1),
+    leerEncendido(session.organizationId).then((e) => [e]),
     getBrainHealth(urlSaludCerebro() ?? undefined),
     isAiConfiguredFor(session.organizationId),
     estadoDelDespacho(session.organizationId),

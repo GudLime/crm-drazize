@@ -112,7 +112,7 @@ function Adjuntos({
  * 049 — Ajustes → Respuestas rápidas. Las crea y edita quien configura; las
  * usa todo el equipo escribiendo `/atajo` en el compositor de la Bandeja.
  */
-export function QuickRepliesClient() {
+export function QuickRepliesClient({ turnos = false }: { turnos?: boolean }) {
   const [lista, setLista] = useState<RespuestaRapida[] | null>(null);
   const [puedeEditar, setPuedeEditar] = useState(false);
   // `null` = cerrado; `""` = creando una nueva; un id = editando esa.
@@ -189,7 +189,14 @@ export function QuickRepliesClient() {
             <span className="font-mono">/horario</span>) y elige la respuesta: se
             pone en la caja y la revisas antes de mandarla.{" "}
             <span className="font-mono">{"{nombre}"}</span> se cambia por el primer
-            nombre del cliente. Solo dentro de la ventana de 24 h: para reabrirla
+            nombre del cliente
+            {turnos ? (
+              <>
+                ; <span className="font-mono">{"{doctor}"}</span>, <span className="font-mono">{"{dia}"}</span> y{" "}
+                <span className="font-mono">{"{hora}"}</span>, por los de su próximo turno
+              </>
+            ) : null}
+            . Solo dentro de la ventana de 24 h: para reabrirla
             están las plantillas. Cada respuesta puede llevar fotos y videos
             (foto hasta 5 MB, video mp4 hasta 16 MB): salen junto con el texto.
           </CardDescription>

@@ -39,6 +39,11 @@ type Turno = {
   canal: string;
   notas: string | null;
   visitasAntes: number;
+  /** v11 — Lo que agrega la agenda en grilla. */
+  desde: number;
+  sobreturno: boolean;
+  origen: string | null;
+  ausente: boolean;
 };
 type Bloqueo = { id: string; profesionalId: string | null; desde: string; hasta: string; motivo: string | null; desdeHora: string; hastaHora: string };
 type Profesional = { id: string; nombre: string; activo: boolean; franjas: { start: string; end: string }[]; turnos: Turno[]; bloqueos: Bloqueo[] };
@@ -114,7 +119,14 @@ export function TurnosDelDia({
   fecha: fechaDeAfuera,
   embebido = false,
   visibles,
-}: { fecha?: string; embebido?: boolean; visibles?: ReadonlySet<string> } = {}) {
+  onTurno,
+}: {
+  fecha?: string;
+  embebido?: boolean;
+  visibles?: ReadonlySet<string>;
+  /** v11 — Dentro de la agenda, el detalle lo abre ella (el mismo de la vista Día). */
+  onTurno?: (t: Turno) => void;
+} = {}) {
   const voc = useVocabulario();
   const avisar = useAvisoGuardado();
   const [dia, setDia] = useState<Dia | null>(null);
@@ -171,7 +183,7 @@ export function TurnosDelDia({
     { titulo: voc.plural, valor: todos.filter((t) => ABIERTOS.has(t.estado) || t.estado === "compro").length },
     { titulo: nombreEstado(voc, "compro"), valor: todos.filter((t) => t.estado === "compro").length, tono: "text-success-text" },
     { titulo: "Por atender", valor: todos.filter((t) => ABIERTOS.has(t.estado)).length },
-    { titulo: nombreEstado(voc, "no_calificado"), valor: todos.filter((t) => t.estado === "no_calificado").length },
+    { titulo: "Ausente", valor: todos.filter((t) => t.ausente || t.estado === "no_calificado").length },
   ];
 
   async function cambiarEstado(t: Turno, estado: string) {
@@ -380,6 +392,7 @@ export function TurnosDelDia({
                       <button
                         type="button"
                         onClick={() => {
+                          if (onTurno) return onTurno(t);
                           setElegido(t);
                           setReprogramar(null);
                         }}

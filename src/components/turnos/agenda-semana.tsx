@@ -129,7 +129,7 @@ export function AgendaSemana({ semana, visibles, onDia }: { semana: Semana; visi
                       className="absolute overflow-hidden text-ellipsis whitespace-nowrap rounded-[5px] px-1.5 text-[11.5px] font-semibold leading-[14px]"
                       title={`${aHora(t.desde)} ${t.nombre}`}
                       style={{
-                        ...estilo(t.estado, color),
+                        ...estilo(t.ausente ? "no_calificado" : t.estado, color),
                         top: (t.desde - v.desde) * PX + 1,
                         height: Math.max(t.minutos * PX - 2, 13),
                         left: t.sobreturno ? "50%" : 2,

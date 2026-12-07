@@ -178,7 +178,7 @@ try {
     const instr = r.json?.profile?.instructions ?? "";
     ok("el conocimiento trae los datos del consultorio", kb.includes("### Consultorio") && kb.includes("Dirección del consultorio: Av. Santa Fe 1179, 3° A, Recoleta"), kb.slice(-800));
     ok("…con el horario de cada profesional", kb.includes("Horario de atención de Dr. Leandro Azize: lunes a viernes de 8 a 12."));
-    ok("…y los tipos con duración y honorario", kb.includes("Primera consulta en el consultorio: dura 40 minutos y cuesta $25.000.") && kb.includes("Control en el consultorio: dura 20 minutos y la da Dr. Leandro Azize."));
+    ok("…y los tipos con duración y honorario", kb.includes("Primera consulta en el consultorio: dura 40 minutos.") && kb.includes("Valor de Primera consulta en el consultorio: $25.000.") && kb.includes("Control en el consultorio: dura 20 minutos y la da Dr. Leandro Azize."));
     ok("las instrucciones piden tipo y profesional en la ficha", instr.includes('clave "tipo_consulta"') && instr.includes('clave "profesional"') && instr.includes("guardia"));
     ok("un consultorio no recibe las reglas inmobiliarias ni las de reservas", !instr.includes("edificios_interes") && !instr.includes('clave "personas"'));
   }
@@ -301,9 +301,9 @@ try {
   r = await api(`/api/turnos/${delReal?.id}`, { method: "PATCH", body: { inicio: utc(DIA, "10:00") } });
   ok("un turno que ya asistió no se reprograma", r.status === 409 && r.json?.error?.code === "turno_cerrado", JSON.stringify(r.json));
 
-  const opAna = colAna?.turnos?.[0]?.oportunidadId;
-  r = await api(`/api/oportunidades/${opAna}/estado`, { method: "PATCH", body: { estado: "no_calificado" } });
-  ok("la secretaria marca Ausente", r.status === 200 && r.json?.estado === "no_calificado", JSON.stringify(r.json));
+  // v11 — Ausente es «Cancela» con el motivo «No asistió al turno».
+  r = await api(`/api/turnos/${colAna?.turnos?.[0]?.id}/estado`, { method: "PATCH", body: { accion: "ausente" } });
+  ok("la secretaria marca Ausente", r.status === 200 && r.json?.estado === "perdido", JSON.stringify(r.json));
   // conAna quedó con tipo Control (Ana no lo da): se mira con otra conversación.
   const conAna2 = await nueva("h");
   await ficha(conAna2.conv, { profesional: "Ana" });

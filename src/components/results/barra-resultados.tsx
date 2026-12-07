@@ -1,5 +1,6 @@
 "use client";
 
+import { useVocabulario } from "@/components/vocabulario";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Building2, CalendarDays, MoreHorizontal, Plus, SlidersHorizontal, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -110,6 +111,7 @@ export function BarraResultados({
   valor: EstadoBarra;
   onCambio: (v: EstadoBarra) => void;
 }) {
+  const voc = useVocabulario();
   const [pestanas, setPestanas] = useState<{ fechas: PestanaDto[]; edificios: PestanaDto[] }>({ fechas: [], edificios: [] });
   const [fechaActiva, setFechaActiva] = useState<string>(FECHAS_POR_DEFECTO);
   const [edificioActivo, setEdificioActivo] = useState<string>("todos");
@@ -331,6 +333,7 @@ export function BarraResultados({
         </Menu>
       </Fila>
 
+      {voc.inmobiliario && (
       <Fila icono={Building2} etiqueta="Edificio">
         <button type="button" aria-pressed={edificioActivo === "todos"} onClick={() => elegirEdificios("todos", [])} className={pastilla(edificioActivo === "todos")}>
           <span className="size-2 rounded-full bg-[#94a3b8]" /> Todos
@@ -412,6 +415,7 @@ export function BarraResultados({
           </Menu>
         )}
       </Fila>
+      )}
 
       <Fila icono={SlidersHorizontal} etiqueta="Filtros">
         {activos.map((p) => {

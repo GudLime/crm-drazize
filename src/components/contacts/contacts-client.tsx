@@ -45,10 +45,10 @@ import {
   type Segmento,
   type VistaComensales,
 } from "@/lib/reservas";
-import { pantallaOculta } from "@/lib/vocabulario";
+import { nombrePantalla, pantallaOculta } from "@/lib/vocabulario";
 import type { Comensales } from "@/server/reservas/comensales";
 
-export function ContactsClient({ reservas = false }: { reservas?: boolean }) {
+export function ContactsClient({ reservas = false, turnos = false }: { reservas?: boolean; turnos?: boolean }) {
   const avisar = useAvisoGuardado();
   const voc = useVocabulario();
   /** 071 — En un restaurante: lo que se cuenta de cada persona por sus reservas. */
@@ -143,7 +143,7 @@ export function ContactsClient({ reservas = false }: { reservas?: boolean }) {
     <div className="flex h-full flex-col">
       <header className="flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:gap-4 sm:px-6 sm:py-4">
         <div className="flex flex-wrap items-center gap-2">
-          <h2 className="text-[17px] font-bold tracking-tight">Contactos</h2>
+          <h2 className="text-[17px] font-bold tracking-tight">{nombrePantalla(voc, "contacts", "Contactos")}</h2>
           <Button size="sm" onClick={() => setCreando(true)}>
             <UserPlus className="mr-1.5 h-4 w-4" strokeWidth={1.8} />
             Nuevo contacto
@@ -201,6 +201,7 @@ export function ContactsClient({ reservas = false }: { reservas?: boolean }) {
             onEditar={setEditing}
             onEscribir={setEscribiendo}
             onArchivar={(c) => void patch(c.id, { archived: !c.archivedAt })}
+            turnos={turnos}
           />
         ) : (
           <>

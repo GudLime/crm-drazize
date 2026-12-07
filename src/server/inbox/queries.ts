@@ -78,6 +78,15 @@ export async function listConversations(
     limit 1
   )`;
 
+  // v11 — Ya vino alguna vez (un turno que asistió): la etiqueta «Paciente».
+  const pacienteSql = sql<boolean>`exists(
+    select 1 from turno t
+    join oportunidad o on o.id = t.oportunidad_id
+    where t.organization_id = ${schema.conversation.organizationId}
+      and t.contact_id = ${schema.contact.id}
+      and o.estado = 'compro'
+  )`;
+
   const rows = await db
     .select({
       conversation: schema.conversation,
@@ -86,6 +95,7 @@ export async function listConversations(
       stageName: stageSql,
       anuncio: anuncioDeLista,
       oportunidad: oportunidadSql,
+      paciente: pacienteSql,
     })
     .from(schema.conversation)
     .innerJoin(
@@ -107,16 +117,17 @@ export async function listConversations(
   // Cambios 26/11 — Con el Pipeline oculto (un restaurante), la etapa del
   // embudo no se muestra: confundía con las etapas de la reserva.
   const sinEmbudo = pantallaOculta(await vocabulario(), "pipeline");
-  return rows.map((r) =>
-    serializeConversation(
+  return rows.map((r) => {
+    const dto = serializeConversation(
       r.conversation,
       r.contact,
       r.preview,
       sinEmbudo ? null : r.stageName,
       aAnuncioDeLista(r.anuncio),
       aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt)
-    )
-  );
+    );
+    return r.paciente ? { ...dto, contact: { ...dto.contact, paciente: true } } : dto;
+  });
 }
 
 

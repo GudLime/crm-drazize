@@ -1,5 +1,6 @@
 "use client";
 
+import { puedeVerAjuste } from "@/lib/auth/roles";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -18,6 +19,7 @@ import { useVocabulario } from "@/components/vocabulario";
  * contenido abajo.
  */
 export function SettingsNav({
+  role = null,
   agenda = false,
   reservas = false,
   turnos = false,
@@ -26,6 +28,7 @@ export function SettingsNav({
   messenger = false,
   tiktok = false,
 }: {
+  role?: string | null;
   agenda?: boolean;
   reservas?: boolean;
   turnos?: boolean;
@@ -37,7 +40,9 @@ export function SettingsNav({
   const pathname = usePathname();
   // 0059 — Sin tareas (071), no hay plantillas que configurar.
   const tareas = !pantallaOculta(useVocabulario(), "tareas");
-  const sections = settingsSections({ agenda, reservas, turnos, atribucion, instagram, messenger, tiktok, tareas });
+  const sections = settingsSections({ agenda, reservas, turnos, atribucion, instagram, messenger, tiktok, tareas })
+    .map((s) => ({ ...s, links: s.links.filter((l) => puedeVerAjuste(role, l.href)) }))
+    .filter((s) => s.links.length > 0);
   return (
     <nav
       aria-label="Ajustes"

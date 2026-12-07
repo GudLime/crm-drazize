@@ -1,4 +1,5 @@
 import { and, eq, inArray } from "drizzle-orm";
+import { leerEncendido } from "@/server/bot/encendido";
 import { getDb, schema } from "@/lib/db";
 import { ESTADOS_ABIERTOS, iaAtiende } from "@/lib/ventas";
 import { programarLector } from "@/server/lector";
@@ -57,12 +58,9 @@ export async function despacharAlCerebro(
     // contestar nada.
     if (!conv.aiEnabled || conv.handoffAt) return;
 
-    const [perfil] = await getDb()
-      .select({ enabled: schema.agentProfile.enabled })
-      .from(schema.agentProfile)
-      .where(eq(schema.agentProfile.organizationId, organizationId))
-      .limit(1);
-    if (!perfil?.enabled) return;
+    // v11 — Con «hasta», pasada la hora cuenta como apagada.
+    const perfil = await leerEncendido(organizationId);
+    if (!perfil.enabled) return;
 
     // v4 — Quién atiende la IA, según la oportunidad: con una abierta, solo si
     // es de Venta; sin oportunidad, si no es Proveedor, Propio ni Inmobiliaria.

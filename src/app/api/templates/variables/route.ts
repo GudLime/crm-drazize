@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { parseBody, withAdmin, withAuth } from "@/lib/api";
+import { parseBody, withGestion, withAuth } from "@/lib/api";
 import { entradaValida, MAX_VARIABLES } from "@/lib/plantilla-mapeo";
 import { guardarMapeoGlobal, leerMapeoGlobal } from "@/server/whatsapp/templates";
 
@@ -16,7 +16,7 @@ const schemaGlobal = z.object({
     .max(MAX_VARIABLES),
 });
 
-export const PUT = withAdmin(async (session, req: Request) => {
+export const PUT = withGestion(async (session, req: Request) => {
   const body = await parseBody(req, schemaGlobal);
   if (!body.ok) return body.response;
   return Response.json({ mapeo: await guardarMapeoGlobal(session.organizationId, body.data.mapeo) });

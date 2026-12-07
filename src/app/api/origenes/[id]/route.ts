@@ -1,5 +1,5 @@
-import { apiError, parseBody, withAdmin } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
+import { apiError, parseBody, withGestion } from "@/lib/api";
+import { veTodo } from "@/lib/auth/roles";
 import { borrarOrigen, editarOrigen, OrigenError, origenSchema } from "@/server/origenes";
 
 export const dynamic = "force-dynamic";
@@ -7,8 +7,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /** War — Editar nombre e ícono. Renombrar arrastra a las oportunidades. */
-export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const PATCH = withGestion(async (session, req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra edita orígenes");
   }
   const { id } = await ctx.params;
@@ -23,8 +23,8 @@ export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
 });
 
 /** Borrar: las oportunidades que lo tenían lo conservan como texto. */
-export const DELETE = withAdmin(async (session, _req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const DELETE = withGestion(async (session, _req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra borra orígenes");
   }
   const { id } = await ctx.params;

@@ -571,3 +571,27 @@
   background: color-mix(in srgb, var(--et-solido) 24%, transparent);
   color: color-mix(in srgb, var(--et-solido) 40%, #ffffff);
 }
+
+/* v11 — Al imprimir una hoja (la agenda de mañana), solo la hoja. */
+@media print {
+  body:has([data-hoja-imprimible]) aside,
+  body:has([data-hoja-imprimible]) nav,
+  body:has([data-hoja-imprimible]) header:not([data-hoja-imprimible] header) {
+    display: none !important;
+  }
+  body:has([data-hoja-imprimible]) main,
+  body:has([data-hoja-imprimible]) main * {
+    overflow: visible !important;
+    box-shadow: none !important;
+  }
+  /* Las cajas que llenan la pantalla crecen con la hoja (las celdas no se tocan). */
+  body:has([data-hoja-imprimible]),
+  body:has([data-hoja-imprimible]) main,
+  body:has([data-hoja-imprimible]) main > div {
+    height: auto !important;
+    min-height: 0 !important;
+  }
+  body:has([data-hoja-imprimible]) {
+    background: #fff !important;
+  }
+}

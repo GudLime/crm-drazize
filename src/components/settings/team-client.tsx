@@ -8,6 +8,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Select } from "@/components/ui/select";
+import { nombreDeRol, ROLES_ASIGNABLES } from "@/lib/auth/roles";
 
 type Member = {
   id: string;
@@ -22,6 +24,7 @@ export function TeamClient() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [tempPassword, setTempPassword] = useState("");
+  const [role, setRole] = useState<string>("member");
   const [created, setCreated] = useState<{ email: string; password: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -54,7 +57,7 @@ export function TeamClient() {
     const res = await fetch("/api/settings/team", {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ name, email, password: tempPassword }),
+      body: JSON.stringify({ name, email, password: tempPassword, role }),
     }).catch(() => null);
     setSaving(false);
     if (!res?.ok) {
@@ -68,6 +71,21 @@ export function TeamClient() {
     setName("");
     setEmail("");
     setTempPassword("");
+    void refetch();
+  }
+
+  async function cambiarRol(id: string, nuevo: string) {
+    setError(null);
+    const res = await fetch(`/api/settings/team/${id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ role: nuevo }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      setError(data?.error?.message ?? "No se pudo cambiar el rol");
+      return;
+    }
     void refetch();
   }
 
@@ -115,6 +133,16 @@ export function TeamClient() {
               </Button>
             </div>
           </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="team-role">Qué puede hacer</Label>
+            <Select id="team-role" value={role} onValueChange={setRole}>
+              {ROLES_ASIGNABLES.map((r) => (
+                <option key={r.rol} value={r.rol}>
+                  {r.nombre}: {r.detalle}
+                </option>
+              ))}
+            </Select>
+          </div>
           {error && <p className="text-sm text-destructive">{error}</p>}
           {created && (
             <div className="rounded-md border border-success-soft bg-success-tint p-3 text-sm">
@@ -153,9 +181,22 @@ export function TeamClient() {
               <p className="truncate text-sm font-medium">{m.name}</p>
               <p className="text-xs text-muted-foreground">{m.email}</p>
             </div>
-            <Badge variant={m.role === "owner" ? "default" : "secondary"}>
-              {m.role === "owner" ? "Propietario" : "Miembro"}
-            </Badge>
+            {m.role === "owner" || m.role === "admin" ? (
+              <Badge variant="default">{nombreDeRol(m.role)}</Badge>
+            ) : (
+              <Select
+                aria-label={`Rol de ${m.name}`}
+                className="w-36"
+                value={m.role}
+                onValueChange={(v) => void cambiarRol(m.id, v)}
+              >
+                {ROLES_ASIGNABLES.map((r) => (
+                  <option key={r.rol} value={r.rol}>
+                    {r.nombre}
+                  </option>
+                ))}
+              </Select>
+            )}
           </div>
         ))}
       </div>

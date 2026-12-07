@@ -1,5 +1,5 @@
 import { withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { listarResponsables, nombreDelAgente } from "@/server/responsables";
 
 export const dynamic = "force-dynamic";
@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export const GET = withAuth(async (session) => {
   return Response.json({
     responsables: await listarResponsables(session.organizationId),
-    admin: esAdmin(session.role),
+    admin: veTodo(session.role),
     /** 0051 — El agente de IA también puede llevar una oportunidad. */
     agente: await nombreDelAgente(session.organizationId),
   });

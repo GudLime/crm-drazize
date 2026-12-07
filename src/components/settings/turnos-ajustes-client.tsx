@@ -41,6 +41,8 @@ type Tipo = {
   profesionales: string[];
   /** v11 — Duración con un profesional en particular, por nombre. */
   duraciones: Record<string, number>;
+  /** v11 — Valor con un profesional en particular (centavos), por nombre. */
+  honorarios: Record<string, number>;
 };
 type Ajustes = {
   zonaHoraria: string;
@@ -53,6 +55,8 @@ type Ajustes = {
   edades: string | null;
   politicaCancelacion: string | null;
   agenteEnPreagenda: boolean;
+  hastaMesSiguiente: boolean;
+  plantillaConfirmacion: string | null;
 };
 type Config = { ajustes: Ajustes; profesionales: Profesional[]; tipos: Tipo[] };
 
@@ -134,6 +138,7 @@ export function TurnosAjustesClient() {
         ...t,
         profesionales: t.profesionales.map((n) => (n === anterior ? nombre : n)),
         duraciones: Object.fromEntries(Object.entries(t.duraciones).map(([n, m]) => [n === anterior ? nombre : n, m])),
+        honorarios: Object.fromEntries(Object.entries(t.honorarios).map(([n, m]) => [n === anterior ? nombre : n, m])),
       })),
     });
   }
@@ -231,8 +236,32 @@ export function TurnosAjustesClient() {
             </div>
           </div>
           <div className="space-y-1.5">
+            <Label htmlFor="aj-plantilla">Plantilla para confirmar los turnos de mañana</Label>
+            <Input
+              id="aj-plantilla"
+              className="w-72"
+              placeholder="Nombre de la plantilla en Meta"
+              disabled={!puedeEditar}
+              value={c.ajustes.plantillaConfirmacion ?? ""}
+              onChange={(e) => ajuste("plantillaConfirmacion", e.target.value || null)}
+            />
+            <p className="text-[12.5px] text-text-3">Se manda desde Hoy cuando Meta la aprueba. Sus variables, en orden: paciente, doctor, día y hora.</p>
+          </div>
+          <div className="space-y-1.5">
             <Label htmlFor="aj-zona">Zona horaria</Label>
             <Input id="aj-zona" className="w-72" disabled={!puedeEditar} value={c.ajustes.zonaHoraria} onChange={(e) => ajuste("zonaHoraria", e.target.value)} />
+          </div>
+          <div className="flex items-start gap-3 text-sm">
+            <Switch
+              checked={c.ajustes.hastaMesSiguiente}
+              disabled={!puedeEditar}
+              onCheckedChange={(v) => ajuste("hastaMesSiguiente", v)}
+              label="Turnos solo para este mes y el siguiente"
+            />
+            <span>
+              Turnos solo para este mes y el siguiente
+              <span className="block text-[12.5px] text-text-3">El agente no ofrece fechas más adelante, aunque los días de anticipación alcancen.</span>
+            </span>
           </div>
           <div className="flex items-start gap-3 text-sm">
             <Switch
@@ -454,6 +483,34 @@ export function TurnosAjustesClient() {
                     ))}
                 </div>
               )}
+              {c.profesionales.filter((p) => p.nombre.trim() && (!t.profesionales.length || t.profesionales.includes(p.nombre))).length > 1 && (
+                <div className="flex w-full flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+                  <span className="text-text-2">Valor con cada uno:</span>
+                  {c.profesionales
+                    .filter((p) => p.nombre.trim() && (!t.profesionales.length || t.profesionales.includes(p.nombre)))
+                    .map((p) => (
+                      <label key={p.nombre} className="inline-flex items-center gap-1.5">
+                        {p.nombre} $
+                        <Input
+                          type="number"
+                          min={0}
+                          className="w-28"
+                          aria-label={`Valor de ${t.nombre || "este tipo"} con ${p.nombre}`}
+                          placeholder={aPesos(t.honorarioCentavos) || "—"}
+                          disabled={!puedeEditar}
+                          value={aPesos(t.honorarios[p.nombre] ?? null)}
+                          onChange={(e) => {
+                            const n = Number.parseFloat(e.target.value);
+                            const honorarios = { ...t.honorarios };
+                            if (Number.isFinite(n) && n > 0) honorarios[p.nombre] = Math.round(n * 100);
+                            else delete honorarios[p.nombre];
+                            tipo(i, { honorarios });
+                          }}
+                        />
+                      </label>
+                    ))}
+                </div>
+              )}
               {puedeEditar && (
                 <Button
                   variant="ghost"
@@ -480,7 +537,7 @@ export function TurnosAjustesClient() {
                   ...c,
                   tipos: [
                     ...c.tipos,
-                    { id: null, nombre: "", duracionMinutos: 30, honorarioCentavos: null, porDefecto: c.tipos.length === 0, profesionales: [], duraciones: {} },
+                    { id: null, nombre: "", duracionMinutos: 30, honorarioCentavos: null, porDefecto: c.tipos.length === 0, profesionales: [], duraciones: {}, honorarios: {} },
                   ],
                 })
               }

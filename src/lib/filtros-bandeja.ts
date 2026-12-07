@@ -23,3 +23,25 @@ export function etiquetaVence(ms: number): string {
   if (h === 0) return `Vence en ${m} min`;
   return m === 0 ? `Vence en ${h} h` : `Vence en ${h} h ${m} min`;
 }
+
+/** v11 — Lo que espera la IA antes de que un mensaje sin respuesta cuente como «necesita respuesta». */
+export const ESPERA_IA_MS = 3 * 60_000;
+
+type ConUltimos = {
+  aiEnabled: boolean;
+  handoffAt: string | null;
+  lastInboundAt: string | null;
+  lastMessageAt: string | null;
+};
+
+/**
+ * v11 — El último mensaje es del paciente y nadie lo va a contestar solo: la
+ * IA lo derivó, está apagada en ese chat o ya pasaron unos minutos.
+ */
+export function necesitaRespuesta(c: ConUltimos, ahora = Date.now()): boolean {
+  if (!c.lastInboundAt) return false;
+  const entrada = new Date(c.lastInboundAt).getTime();
+  const ultimo = c.lastMessageAt ? new Date(c.lastMessageAt).getTime() : entrada;
+  if (entrada < ultimo) return false;
+  return Boolean(c.handoffAt) || !c.aiEnabled || ahora - entrada >= ESPERA_IA_MS;
+}

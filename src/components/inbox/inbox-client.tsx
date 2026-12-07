@@ -26,6 +26,7 @@ import {
 import { citaDe } from "./helpers";
 import { marcarBandejaMontada, publicarLista, unaALaVez } from "@/lib/lista-compartida";
 import { ContactPanel } from "./contact-panel";
+import { useVocabulario } from "@/components/vocabulario";
 
 /**
  * Texto que ya salió del compositor pero cuyo POST todavía viaja. Existe solo
@@ -59,8 +60,11 @@ export function InboxClient({
   channels,
   canDelete = false,
   agenda = false,
+  turnos = false,
 }: {
   channels: readonly Channel[];
+  /** v11 — Con Turnos, el panel muestra Paciente y Turnos y el compositor «Confirmar turno». */
+  turnos?: boolean;
   /** 026 — Eliminar es irreversible: solo quien administra ve la opción. */
   canDelete?: boolean;
   /** v3 — Con la Agenda, «Reunión» en la tira de tareas crea una cita. */
@@ -136,12 +140,14 @@ export function InboxClient({
     if (derivadasParam === "1") setResponsable(DERIVADAS);
   }, [derivadasParam]);
   // v8 — Por defecto, el admin abre sus propias oportunidades abiertas («Solo míos»).
+  // v11 — Si el cliente no reparte chats (`bandeja.deTodos`), los de todo el equipo.
+  const deTodos = useVocabulario().bandeja.deTodos;
   const yaPuseElDefecto = useRef(false);
   useEffect(() => {
     if (!equipo.admin || yaPuseElDefecto.current) return;
     yaPuseElDefecto.current = true;
-    if (derivadasParam !== "1") setResponsable((r) => (r === RESPONSABLE_POR_DEFECTO ? "yo" : r));
-  }, [equipo.admin, derivadasParam]);
+    if (derivadasParam !== "1") setResponsable((r) => (r === RESPONSABLE_POR_DEFECTO ? (deTodos ? "todos" : "yo") : r));
+  }, [equipo.admin, derivadasParam, deTodos]);
   const opcionesResponsable = useMemo(
     () =>
       equipo.admin
@@ -575,6 +581,7 @@ export function InboxClient({
               key={selected.id}
               conversation={selected}
               onSend={sendText}
+              turnos={turnos}
               replyTo={replyTo?.conversationId === selected.id ? replyTo : null}
               onReplyChange={setReplyTo}
               onSent={() => {
@@ -667,6 +674,7 @@ export function InboxClient({
               onDeleteConversation={canDelete ? deleteConversation : undefined}
               onClose={() => togglePanel(false)}
               agenda={agenda}
+              turnos={turnos}
             />
           </div>
         )}
