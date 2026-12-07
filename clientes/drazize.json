@@ -8,27 +8,80 @@
     "nombrePlural": "Turnos",
     "grupoMenu": "Consultorio",
     "estados": [
-      { "estado": "recibido", "nombre": "Recibido" },
-      { "estado": "conoce_informacion", "nombre": "Conoce información" },
-      { "estado": "visito", "nombre": "Preagenda" },
-      { "estado": "reservo", "nombre": "Turno confirmado" },
-      { "estado": "compro", "nombre": "Asistió" },
-      { "estado": "no_calificado", "nombre": "Ausente" },
-      { "estado": "perdido", "nombre": "Canceló" }
+      {
+        "estado": "recibido",
+        "nombre": "Recibido"
+      },
+      {
+        "estado": "conoce_informacion",
+        "nombre": "Conoce información"
+      },
+      {
+        "estado": "visito",
+        "nombre": "Preagenda"
+      },
+      {
+        "estado": "reservo",
+        "nombre": "Confirmado"
+      },
+      {
+        "estado": "compro",
+        "nombre": "Asiste"
+      },
+      {
+        "estado": "perdido",
+        "nombre": "Cancela"
+      },
+      {
+        "estado": "no_calificado",
+        "nombre": "No calificado"
+      }
     ],
-    "motivosCierre": ["Canceló el paciente", "Canceló el consultorio", "No respondió"],
+    "motivosCierre": [
+      "Presupuesto insuficiente",
+      "No tenemos disponibilidad horaria",
+      "No cubrimos la patología",
+      "Pide obra social"
+    ],
+    "cierresConMotivo": [
+      "no_calificado"
+    ],
     "cierrePorSinRespuesta": false,
     "pasoDeCierre": "Cierre",
     "abrirConCadaLead": true
   },
   "menu": {
-    "trabajo": ["turnos", "inbox", "oportunidades", "contacts", "results"],
+    "trabajo": [
+      "hoy",
+      "inbox",
+      "turnos",
+      "contacts",
+      "oportunidades",
+      "results"
+    ],
     "nombres": {
       "turnos": "Agenda",
       "contacts": "Pacientes",
-      "results": "Dashboard"
+      "oportunidades": "Turnos",
+      "results": "Resultados"
     },
-    "ocultar": ["inicio", "pipeline", "tareas", "bookings"]
+    "ocultar": [
+      "inicio",
+      "pipeline",
+      "tareas",
+      "bookings"
+    ],
+    "interruptorIa": true
+  },
+  "bandeja": {
+    "pestanas": [
+      "necesitan_respuesta",
+      "derivadas",
+      "todas",
+      "cerrados"
+    ],
+    "etiquetas": true,
+    "deTodos": true
   },
   "chat": {
     "ficha": false
