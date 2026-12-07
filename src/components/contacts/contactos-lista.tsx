@@ -1,7 +1,7 @@
 "use client";
 
-import { LogoEmpresa } from "@/components/logo-empresa";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Archive, ArchiveRestore, ChevronLeft, ChevronRight, MessageSquareText, Pencil, Search, Send, X } from "lucide-react";
 import type { ContactDto } from "@/lib/types";
@@ -65,6 +65,7 @@ export function ContactosLista({
   onEscribir: (c: ContactDto) => void;
   onArchivar: (c: ContactDto) => void;
 }) {
+  const router = useRouter();
   const [q, setQ] = useState("");
   const [filtros, setFiltros] = useState<Valores>({});
   // v2, punto 5 — La tabla configurable; el orden lo resuelve el servidor (paginado).
@@ -132,10 +133,9 @@ export function ContactosLista({
       celda: (c) => (
         <span className="flex min-w-0 items-center gap-2.5">
           <span className="shrink-0 [&>*]:size-7 [&>*]:text-[11px]">
-            <ContactAvatar name={c.name} seed={c.id} />
+            <ContactAvatar name={c.name} seed={c.id} empresa={(c.tiposContacto ?? []).includes("propio")} />
           </span>
           <span className="truncate font-medium">{c.name}</span>
-          {(c.tiposContacto ?? []).includes("propio") && <LogoEmpresa />}
         </span>
       ),
     },
@@ -162,7 +162,10 @@ export function ContactosLista({
       fija: true,
       alinear: "derecha",
       celda: (c) => (
-        <span className="flex items-center justify-end gap-0.5 opacity-35 transition-opacity group-hover:opacity-100">
+        <span
+          className="flex items-center justify-end gap-0.5 opacity-35 transition-opacity group-hover:opacity-100"
+          onClick={(e) => e.stopPropagation()}
+        >
           <button type="button" aria-label="Editar" title="Editar" onClick={() => onEditar(c)} className="grid size-7 place-items-center rounded-md hover:bg-accent">
             <Pencil className="size-3.5" />
           </button>
@@ -286,6 +289,8 @@ export function ContactosLista({
           setPref={setPrefTabla}
           claveDe={(c) => c.id}
           ordenExterno
+          // v10 — Clic en la fila: la página del contacto.
+          onFila={(c) => router.push(`/contacts/${c.id}`)}
         />
       )}
 

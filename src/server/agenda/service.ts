@@ -169,7 +169,8 @@ export async function createSessionBooking(input: {
   // v8 — Una cita que una persona carga en el pasado ya ocurrió: nace en
   // «Vino» (realizada), sin revisar horarios ni hablar con el conector.
   const ahoraMs = (input.now ?? new Date()).getTime();
-  const enElPasado = input.source === "manual" && Date.parse(input.startUtc) < ahoraMs;
+  // v9 — El pasado termina antes del minuto actual.
+  const enElPasado = input.source === "manual" && Date.parse(input.startUtc) < Math.floor(ahoraMs / 60_000) * 60_000;
 
   // REGLA 2 (primera mitad): el hueco debe seguir libre AHORA. 0069 — Con
   // citas en paralelo, lo que carga una persona solo respeta horario y bloqueos.

@@ -174,6 +174,11 @@ export const tareaSchema = z.object({
   mensaje: z.string().max(4096).nullable().optional(),
   /** 0063 — El asunto del mail. Si no viene, no se cambia. */
   asunto: z.string().trim().max(300).nullable().optional(),
+  /** v9 — El WhatsApp es una plantilla aprobada (con sus valores). Si no viene, no se cambia. */
+  waPlantilla: z
+    .object({ templateId: z.string().min(1).max(64), variables: z.array(z.string().max(1000)).max(10) })
+    .nullable()
+    .optional(),
 });
 
 export type EdificioDto = {
@@ -245,6 +250,8 @@ export type OportunidadDto = {
   responsableId: string | null;
   /** 0051 — La lleva el agente de IA. */
   responsableIa: boolean;
+  /** 0078 — v10: los responsables secundarios (supervisan). */
+  secundarioIds: string[];
   valorCents: number | null;
   moneda: string | null;
   /** 068 — Todos los edificios de interés (el `edificioId` de arriba es el principal). */
@@ -293,6 +300,8 @@ export type TareaDto = {
   /** 0063 — Lo que se le manda (WhatsApp o mail) y el asunto del mail. */
   mensaje?: string | null;
   asunto?: string | null;
+  /** v9 — La plantilla del WhatsApp (en vez de texto libre), o null. */
+  waPlantilla?: { templateId: string; variables: string[] } | null;
   /** 0063 — Cuándo salió, y por qué no pudo salir. */
   enviadaAt?: string | null;
   aviso?: string | null;
@@ -743,6 +752,7 @@ function aOportunidad(
     motivoCierre: fila.motivoCierre,
     responsableId: fila.responsableUserId ?? null,
     responsableIa: fila.responsableIa ?? false,
+    secundarioIds: [],
     valorCents: fila.valorCents,
     moneda: fila.moneda,
     edificios: interes.edificios,
@@ -757,6 +767,21 @@ function aOportunidad(
     primerContactoAt: fila.primerContactoAt?.toISOString() ?? null,
     createdAt: fila.createdAt.toISOString(),
   };
+}
+
+/** 0078 — v10: los responsables secundarios por oportunidad. */
+async function secundariosDeOportunidades(organizationId: string, ids: readonly string[]): Promise<Map<string, string[]>> {
+  if (!ids.length) return new Map();
+  const filas = await getDb()
+    .select({ oportunidadId: schema.oportunidadSecundario.oportunidadId, userId: schema.oportunidadSecundario.userId })
+    .from(schema.oportunidadSecundario)
+    .where(
+      scoped(schema.oportunidadSecundario.organizationId, organizationId, inArray(schema.oportunidadSecundario.oportunidadId, [...ids]))
+    )
+    .orderBy(asc(schema.oportunidadSecundario.at));
+  const out = new Map<string, string[]>();
+  for (const f of filas) out.set(f.oportunidadId, [...(out.get(f.oportunidadId) ?? []), f.userId]);
+  return out;
 }
 
 /** War — Formularios recibidos por oportunidad. */
@@ -812,11 +837,12 @@ export async function listarOportunidades(
     // War: lo que tuvo movimiento del interesado (formulario o WhatsApp) arriba.
     .orderBy(desc(schema.oportunidad.ultimaInteraccion), desc(schema.oportunidad.updatedAt));
   const ids = filas.map((f) => f.op.id);
-  const [intereses, formularios, ajustes, voc] = await Promise.all([
+  const [intereses, formularios, ajustes, voc, secundarios] = await Promise.all([
     interesDeOportunidades(organizationId, ids),
     formulariosDeOportunidades(organizationId, ids),
     leerAjustesVentas(organizationId),
     vocabulario(),
+    secundariosDeOportunidades(organizationId, ids),
   ]);
   return filas.map((f) => ({
     ...aOportunidad(
@@ -831,6 +857,7 @@ export async function listarOportunidades(
       ajustes,
       voc.cierrePorSinRespuesta
     ),
+    secundarioIds: secundarios.get(f.op.id) ?? [],
     contactoTelefono: f.contactoTelefono,
     contactoEmail: f.contactoEmail,
   }));
@@ -897,13 +924,14 @@ export async function oportunidadConNombres(
     .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.id, id)))
     .limit(1);
   if (!fila) throw new VentasError(404, "not_found", "Esa oportunidad no existe");
-  const [intereses, formularios, ajustes, voc] = await Promise.all([
+  const [intereses, formularios, ajustes, voc, secundarios] = await Promise.all([
     interesDeOportunidades(organizationId, [id]),
     formulariosDeOportunidades(organizationId, [id]),
     leerAjustesVentas(organizationId),
     vocabulario(),
+    secundariosDeOportunidades(organizationId, [id]),
   ]);
-  return aOportunidad(
+  const dto = aOportunidad(
     fila.op,
     {
       contactoNombre: fila.contactoNombre,
@@ -915,6 +943,7 @@ export async function oportunidadConNombres(
     ajustes,
     voc.cierrePorSinRespuesta
   );
+  return { ...dto, secundarioIds: secundarios.get(id) ?? [] };
 }
 
 /** 068 — El índice único parcial frena una segunda oportunidad abierta. */
@@ -1055,6 +1084,7 @@ function aTarea(
     conversationId: fila.conversationId ?? null,
     mensaje: fila.mensaje ?? null,
     asunto: fila.asunto ?? null,
+    waPlantilla: fila.waPlantilla ?? null,
     enviadaAt: fila.enviadaAt?.toISOString() ?? null,
     aviso: fila.aviso ?? null,
   };
@@ -1137,6 +1167,7 @@ async function valoresTarea(organizationId: string, datos: z.infer<typeof tareaS
     ...(datos.edificioId !== undefined ? { edificioId: datos.edificioId ?? null } : {}),
     ...(datos.mensaje !== undefined ? { mensaje: oNulo(datos.mensaje) } : {}),
     ...(datos.asunto !== undefined ? { asunto: oNulo(datos.asunto) } : {}),
+    ...(datos.waPlantilla !== undefined ? { waPlantilla: datos.waPlantilla } : {}),
   };
 }
 
@@ -1193,6 +1224,11 @@ async function intentoDeTarea(
   });
 }
 
+/** v9 — El comienzo del minuto en curso (lo anterior ya pasó). */
+export function inicioDelMinuto(ms: number): number {
+  return Math.floor(ms / 60_000) * 60_000;
+}
+
 export async function crearTarea(
   organizationId: string,
   datos: z.infer<typeof tareaSchema>,
@@ -1201,10 +1237,11 @@ export async function crearTarea(
   const valores = await valoresTarea(organizationId, datos);
   // v8 — Una tarea que se carga con fecha pasada ya ocurrió: queda hecha
   // («Listo»; una visita o reunión pasa a cita en «Vino»). Un WhatsApp
-  // programado en el pasado no se manda.
+  // programado en el pasado no se manda. v9 — El pasado termina antes del
+  // minuto actual: una tarea a esta misma hora queda pendiente.
   if (
     valores.fecha &&
-    valores.fecha.getTime() < Date.now() &&
+    valores.fecha.getTime() < inicioDelMinuto(Date.now()) &&
     (valores.estado === "realizar" || valores.estado === "programado")
   ) {
     valores.estado = "listo";

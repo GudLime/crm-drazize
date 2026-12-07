@@ -517,6 +517,7 @@ export function InboxClient({
                   name={selected.contact.name}
                   seed={selected.contact.id}
                   size="md"
+                  empresa={selected.contact.deLaEmpresa}
                 />
                 <div className="min-w-0">
                   <p className="flex min-w-0 items-center gap-1.5 text-[15px] font-bold leading-tight tracking-tight lg:text-[18px] lg:font-semibold">

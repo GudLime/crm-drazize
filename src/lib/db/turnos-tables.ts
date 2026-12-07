@@ -11,8 +11,19 @@ import { oportunidad } from "./ventas-tables";
  * bandera las tablas quedan vacías y son inertes.
  */
 
+type DiaSemana = "mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun";
+
 /** `{"mon":[{"start":"08:00","end":"15:00"}]}` — hora de PARED del consultorio. */
-export type HorarioSemanal = Partial<Record<"mon" | "tue" | "wed" | "thu" | "fri" | "sat" | "sun", { start: string; end: string }[]>>;
+export type HorarioSemanal = Partial<Record<DiaSemana, { start: string; end: string }[]>>;
+
+/**
+ * v11 — Un horario fijo: empieza a `hora` (pared), dura `minutos` y, si
+ * `tipos` trae ids, solo admite esos tipos de consulta (vacío = cualquiera).
+ */
+export type HorarioFijo = { hora: string; minutos: number; tipos: string[] };
+
+/** v11 — Los horarios fijos de cada día. Un día con lista manda sobre las franjas de ese día. */
+export type GrillaSemanal = Partial<Record<DiaSemana, HorarioFijo[]>>;
 
 /** Los ajustes del consultorio: una fila por organización. */
 export const turnoAjustes = pgTable("turno_ajustes", {
@@ -34,6 +45,8 @@ export const turnoAjustes = pgTable("turno_ajustes", {
   /** Texto libre: «De 4 a 90 años». */
   edades: text("edades"),
   politicaCancelacion: text("politica_cancelacion"),
+  /** v11 — Los turnos que da el agente quedan en Preagenda hasta que alguien del equipo los confirma. */
+  agenteEnPreagenda: boolean("agente_en_preagenda").notNull().default(false),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
@@ -49,6 +62,10 @@ export const turnoProfesional = pgTable(
     nombre: text("nombre").notNull(),
     especialidad: text("especialidad"),
     horario: jsonb("horario").$type<HorarioSemanal>().notNull(),
+    /** v11 — Cada cuántos minutos empieza un turno con este profesional; null = el del consultorio. */
+    pasoMinutos: integer("paso_minutos"),
+    /** v11 — Horarios fijos por día; null o un día sin lista = las franjas del horario. */
+    grilla: jsonb("grilla").$type<GrillaSemanal>(),
     activo: boolean("activo").notNull().default(true),
     orden: integer("orden").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
@@ -73,6 +90,8 @@ export const turnoTipo = pgTable(
     porDefecto: boolean("por_defecto").notNull().default(false),
     /** Ids de los profesionales que lo dan; vacío = todos. */
     profesionales: jsonb("profesionales").$type<string[]>().notNull().default([]),
+    /** v11 — Duración con un profesional en particular (`{id: minutos}`); el resto usa `duracionMinutos`. */
+    duraciones: jsonb("duraciones").$type<Record<string, number>>().notNull().default({}),
     orden: integer("orden").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -132,6 +151,8 @@ export const turno = pgTable(
     canal: text("canal").notNull().default("manual"),
     /** Solo administrativas: nunca motivos clínicos (Ley 25.326). */
     notas: text("notas"),
+    /** v11 — Va encima de otro turno: no ocupa horario ni lo pide libre. */
+    sobreturno: boolean("sobreturno").notNull().default(false),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

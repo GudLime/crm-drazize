@@ -7,6 +7,8 @@ import type { TemplateDto } from "@/lib/types";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select } from "@/components/ui/select";
+import { useDatosPlantilla } from "@/components/inbox/template-sender";
+import { valoresDeMapeo } from "@/lib/plantilla-mapeo";
 
 /** Cuenta {{1}}..{{n}} igual que el servidor, para pedir sus valores. */
 function countVariables(body: string): number {
@@ -49,6 +51,15 @@ export function StartConversation({
 
   const elegida = templates?.find((t) => t.id === templateId) ?? null;
   const nVars = elegida ? countVariables(elegida.body) : 0;
+
+  // v9 — Las variables se precargan con los datos del CRM (editables).
+  const datos = useDatosPlantilla(contactId);
+  useEffect(() => {
+    if (!elegida) return;
+    setVars((actuales) =>
+      actuales.some((v) => v?.trim()) ? actuales : valoresDeMapeo(elegida.mapeo, countVariables(elegida.body), datos)
+    );
+  }, [elegida, datos]);
 
   async function enviar() {
     setEnviando(true);

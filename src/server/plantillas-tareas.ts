@@ -3,7 +3,14 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
-import { PLANTILLA_LLAMADA_SIN_ATENDER, PLANTILLAS_DE_FABRICA, VALORES_SITUACION, type Plantilla } from "@/lib/sugerencias";
+import {
+  MODOS_PLANTILLA,
+  PLANTILLA_LLAMADA_SIN_ATENDER,
+  PLANTILLAS_DE_FABRICA,
+  VALORES_SITUACION,
+  type ModoPlantilla,
+  type Plantilla,
+} from "@/lib/sugerencias";
 import { VALORES_TIPO_TAREA, type TipoTarea } from "@/lib/ventas";
 
 /**
@@ -18,12 +25,14 @@ export const plantillaSchema = z.object({
   tipo: z.enum(VALORES_TIPO_TAREA as [TipoTarea, ...TipoTarea[]]),
   situacion: z.enum(VALORES_SITUACION as unknown as [string, ...string[]]),
   diasSinRespuesta: z.number().int().min(1).max(60).nullable().optional(),
-  vence: z.string().regex(/^(hoy|manana|antes_visita|\+\d{1,3}|cierre-\d{1,2}h)$/, "Ese vencimiento no existe"),
+  vence: z.string().regex(/^(hoy|manana|antes_visita|\+\d{1,3}|cierre-\d{1,2}h|en-\d{1,4}[mh])$/, "Ese vencimiento no existe"),
   mensaje: z.string().trim().max(1000).nullable().optional(),
   activa: z.boolean().optional(),
   orden: z.number().int().min(0).max(100_000).optional(),
   /** 0061 — Solo para estos orígenes (vacío = todos). */
   origenes: z.array(z.string().trim().min(1).max(80)).max(60).optional(),
+  /** 0075 — v9: sugerencia o automatización. */
+  modo: z.enum(MODOS_PLANTILLA).optional(),
 });
 
 export type PlantillaDatos = z.infer<typeof plantillaSchema>;
@@ -40,6 +49,7 @@ function aPlantilla(f: typeof schema.tareaPlantilla.$inferSelect): Plantilla {
     activa: f.activa,
     orden: f.orden,
     origenes: f.origenes ?? [],
+    modo: f.situacion === "al_asignar" ? "automatizacion" : (f.modo as ModoPlantilla),
   };
 }
 
@@ -90,6 +100,9 @@ function valores(d: PlantillaDatos) {
     mensaje: d.mensaje?.trim() || null,
     ...(d.activa !== undefined ? { activa: d.activa } : {}),
     ...(d.origenes !== undefined ? { origenes: [...new Set(d.origenes)] } : {}),
+    ...(d.modo !== undefined || d.situacion === "al_asignar"
+      ? { modo: d.situacion === "al_asignar" ? "automatizacion" : d.modo! }
+      : {}),
   };
 }
 

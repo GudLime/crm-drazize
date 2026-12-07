@@ -17,6 +17,12 @@ const schema = z.object({
   notas: z.string().trim().max(500).nullable().optional(),
   /** Un turno por teléfono puede ir fuera del horario o del aviso mínimo (nunca encima de otro). */
   forzarHorario: z.boolean().optional(),
+  /** v11 — Va encima de otro turno. */
+  sobreturno: z.boolean().optional(),
+  /** v11 — El rango elegido en la agenda, si no es la duración del tipo. */
+  duracionMinutos: z.number().int().min(5).max(8 * 60).nullable().optional(),
+  /** v11 — De dónde llegó (Ajustes → Orígenes). */
+  origen: z.string().trim().max(80).nullable().optional(),
 });
 
 /** 072 — Un turno cargado a mano (teléfono, mostrador). Misma regla de ocupación. */
@@ -36,6 +42,9 @@ export const POST = withAuth(async (session, req: Request) =>
       notas: d.notas ?? null,
       actor: { fuente: "persona", userId: session.userId },
       forzarHorario: d.forzarHorario ?? false,
+      sobreturno: d.sobreturno ?? false,
+      duracionMinutos: d.duracionMinutos ?? null,
+      origen: d.origen ?? null,
     });
     return Response.json({ turno }, { status: 201 });
   })

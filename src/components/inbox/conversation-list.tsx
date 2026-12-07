@@ -5,6 +5,7 @@ import { OrigenIcono } from "@/components/ventas/origen-icono";
 import { useIconosDeOrigen } from "@/components/inicio/oportunidades-de-inicio";
 import { colorDeEtapa } from "@/lib/colores-etapa";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
+import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useEffect, useRef, useState } from "react";
 import { Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
 import type { ConversationDto } from "@/lib/types";
@@ -119,12 +120,8 @@ export function ConversationList({
   const [query, setQuery] = useState("");
   // v7 — Clic derecho: «Asignar a…».
   const [menuAsignar, setMenuAsignar] = useState<{ contactId: string; nombre: string; x: number; y: number } | null>(null);
-  const [avisoAsignado, setAvisoAsignado] = useState<string | null>(null);
-  useEffect(() => {
-    if (!avisoAsignado) return;
-    const t = setTimeout(() => setAvisoAsignado(null), 3500);
-    return () => clearTimeout(t);
-  }, [avisoAsignado]);
+  // v10 — El aviso va al formato global (arriba, centrado).
+  const avisar = useAvisoGuardado();
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
   // v8 — «Abiertos | Cerrados»: Cerrados es el archivo de las oportunidades
   // cerradas. «No leídas» pasó al menú «Filtrar».
@@ -511,15 +508,10 @@ export function ConversationList({
           {...menuAsignar}
           onCerrar={() => setMenuAsignar(null)}
           onHecho={(t) => {
-            setAvisoAsignado(t);
+            avisar(t);
             onAsignado?.();
           }}
         />
-      )}
-      {avisoAsignado && (
-        <p role="status" className="border-b bg-success-tint px-4 py-2 text-[12.5px] font-medium text-success-text">
-          {avisoAsignado}
-        </p>
       )}
       <div className="flex-1 overflow-y-auto">
         {loading ? (
@@ -572,7 +564,7 @@ export function ConversationList({
                     )}
                   >
                     <span className="relative shrink-0">
-                      <ContactAvatar name={c.contact.name} seed={c.contact.id} size="lg" />
+                      <ContactAvatar name={c.contact.name} seed={c.contact.id} size="lg" empresa={c.contact.deLaEmpresa} />
                       {c.windowOpen && (
                         <span className="absolute bottom-0 right-0 h-[11px] w-[11px] rounded-full border-[2.5px] border-background bg-success" />
                       )}

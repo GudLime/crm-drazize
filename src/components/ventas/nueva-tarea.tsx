@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CalendarDays, ClipboardList, Mail, MapPin, Phone, Users, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Calendario, hoyISO, sumarDias } from "@/components/ui/calendario";
+import { Calendario, enCincoMinutos, hoyISO, sumarDias } from "@/components/ui/calendario";
 import { Select } from "@/components/ui/select";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
 import { tonoDeEdificio } from "@/lib/colores-edificio";
@@ -225,10 +225,12 @@ function VentanaNuevaTarea({
     if (!tocado) setTitulo(sugerido);
   }, [sugerido, tocado]);
 
-  const [cuando, setCuando] = useState<Cuando>("manana");
-  const [otra, setOtra] = useState<string | null>(null);
+  // v9 — Una tarea nueva arranca dentro de 5 minutos.
+  const [inicio] = useState(enCincoMinutos);
+  const [cuando, setCuando] = useState<Cuando>(inicio.fecha === hoyISO() ? "hoy" : "otra");
+  const [otra, setOtra] = useState<string | null>(inicio.fecha === hoyISO() ? null : inicio.fecha);
   const [verCalendario, setVerCalendario] = useState(false);
-  const [hora, setHora] = useState("10:00");
+  const [hora, setHora] = useState(inicio.hora);
   const [responsable, setResponsable] = useState("");
   const [nota, setNota] = useState("");
   const [error, setError] = useState<string | null>(null);

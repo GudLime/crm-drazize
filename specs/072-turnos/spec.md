@@ -104,3 +104,37 @@ clínica, calendarios externos, el enlace «Agendar».
 
 Gate técnico en verde, tests de la disponibilidad pura y
 `scripts/e2e-turnos.mjs` en verde contra la app con mocks (ver tareas).
+
+## v11 — La agenda en grilla (diciembre 2026)
+
+Pedido por la recepción del consultorio Dr. Azize, con el prototipo aprobado
+(pantallas 03, 04 y 04b).
+
+- **Vistas**: Día (una columna por profesional con su color, gris fuera de
+  horario, huecos libres, bloqueos rayados y turnos en su lugar), Semana (lunes
+  a viernes, una subcolumna por profesional), Mes (turnos dados sobre lugares,
+  libres y los de primera vez, feriados) y Lista (la vista de antes). La vista
+  y la fecha van en la dirección.
+- **Como en Google Calendar**: clic en un turno, su detalle; clic en un hueco,
+  un turno con la duración del tipo; clic y arrastre (sobre huecos o turnos
+  dados), un rango para un turno, un sobreturno o un bloqueo.
+- **Detalle**: Confirmar (Preagenda), Asistió, Ausente, Deshacer, Reprogramar y
+  Cancelar turno, por `PATCH /api/turnos/[id]/estado`. Deshacer no vuelve a
+  ocupar un horario que ya se dio.
+- **Próximo turno libre** (`/api/turnos/proximos`): tres huecos por tipo, con
+  un profesional o con cualquiera, sin aviso mínimo y hasta 98 días.
+- **Horarios fijos** (`turno_profesional.grilla`): por día, cada uno con hora,
+  duración y los tipos que admite. Un día con horarios fijos manda sobre sus
+  franjas: un turno empieza en uno que admita el tipo y cae entero dentro de
+  horarios fijos seguidos. **Paso propio** (`turno_profesional.paso_minutos`).
+- **Duración por profesional** (`turno_tipo.duraciones`): un solo «Control»
+  que dura 15 con uno y 30 con otro; el agente lee las dos.
+- **Sobreturno** (`turno.sobreturno`): no ocupa horario ni lo pide libre.
+- **Preagenda** (`turno_ajustes.agente_en_preagenda`): lo que reserva el agente
+  entra en `visito` y el equipo lo confirma; el agente avisa al paciente que
+  falta la confirmación.
+- **Origen** del turno manual: `oportunidad.origen` (Ajustes → Orígenes).
+
+Migración `0079_turnos_agenda`. Hecho cuando `scripts/e2e-agenda.mjs` y
+`scripts/e2e-turnos.mjs` están en verde contra la app.
+

@@ -10,6 +10,7 @@ import { conInstruccionesReservas } from "@/lib/reservas-bot";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { conInstruccionesTurnos } from "@/lib/turnos";
 import { turnosEnabled } from "@/server/turnos/flag";
+import { leerAjustes } from "@/server/turnos/servicio";
 import { vocabulario } from "@/server/vocabulario";
 
 export const dynamic = "force-dynamic";
@@ -60,7 +61,10 @@ export async function GET(req: Request) {
     out.profile.instructions = conInstruccionesOportunidades(out.profile.instructions);
   }
   // 072 — Con Turnos, las claves de la ficha que lee el CRM al dar un turno (manda sobre Reservas).
-  if (turnosEnabled()) out.profile.instructions = conInstruccionesTurnos(out.profile.instructions);
+  if (turnosEnabled()) {
+    const { agenteEnPreagenda } = await leerAjustes(organizationId);
+    out.profile.instructions = conInstruccionesTurnos(out.profile.instructions, { preagenda: agenteEnPreagenda });
+  }
   else if (reservasEnabled()) out.profile.instructions = conInstruccionesReservas(out.profile.instructions);
   // La memoria de edificios (War, hasta que Edificio pasa al motor) y los
   // objetos del motor visibles para el agente van con el conocimiento.

@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Bot, UserRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { ListaResponsables } from "@/components/ventas/selector-responsables";
+import { AGENTE, personasACargo, type Responsables } from "@/lib/responsables-multiples";
 import { Select } from "@/components/ui/select";
 import { Ventana } from "@/components/ui/ventana";
 import { AMBIENTES, etiquetaAmbientes } from "@/lib/ventas";
@@ -12,18 +13,21 @@ import type { InteresDto } from "@/lib/motor/dto";
 
 /**
  * v7 — Clic derecho en un chat de la Bandeja (solo el admin): «Asignar a…»
- * el agente o una persona del equipo. Si el contacto no tiene oportunidad
- * abierta, se crea en una ventana con Tipo, Edificio y Tipología; la Unidad
- * se elige después, opcional, entre las que ofrece ese edificio.
+ * el agente o una persona del equipo. v10 — Varias personas: la primera (o
+ * la marcada con Cmd/Ctrl + clic) es la principal; las demás, secundarias.
+ * Si el contacto no tiene oportunidad abierta, se crea en una ventana con
+ * Tipo, Edificio y Tipología (todo opcional); la Unidad se elige después,
+ * opcional, entre las que ofrece ese edificio.
  */
 
-type Responsables = { responsables: { userId: string; nombre: string }[]; agente: string };
-type Destino = { userId: string; nombre: string };
+type EquipoDto = { responsables: { userId: string; nombre: string }[]; agente: string };
+/** A quién se asigna: el principal (o el agente), los secundarios y cómo se lee. */
+type Destino = { userId: string; secundarios: string[]; nombre: string };
 
-let cache: Promise<Responsables | null> | null = null;
-function cargarResponsables(): Promise<Responsables | null> {
+let cache: Promise<EquipoDto | null> | null = null;
+function cargarResponsables(): Promise<EquipoDto | null> {
   cache ??= fetch("/api/oportunidades/responsables")
-    .then((r) => (r.ok ? (r.json() as Promise<Responsables>) : null))
+    .then((r) => (r.ok ? (r.json() as Promise<EquipoDto>) : null))
     .catch(() => null);
   return cache;
 }
@@ -56,7 +60,8 @@ export function MenuAsignarChat({
   onCerrar: () => void;
   onHecho: (texto: string) => void;
 }) {
-  const [datos, setDatos] = useState<Responsables | null>(null);
+  const [datos, setDatos] = useState<EquipoDto | null>(null);
+  const [elegidos, setElegidos] = useState<Responsables>({ principal: null, secundarios: [] });
   const [creando, setCreando] = useState<Destino | null>(null);
   const [error, setError] = useState<string | null>(null);
   const caja = useRef<HTMLDivElement>(null);
@@ -82,7 +87,7 @@ export function MenuAsignarChat({
 
   async function elegir(d: Destino) {
     setError(null);
-    const res = await asignar(contactId, { userId: d.userId });
+    const res = await asignar(contactId, { userId: d.userId, secundarios: d.secundarios });
     if (res?.status === 409) {
       const cuerpo = (await res.json().catch(() => null)) as { error?: { code?: string } } | null;
       if (cuerpo?.error?.code === "sin_oportunidad") {
@@ -114,32 +119,39 @@ export function MenuAsignarChat({
   }
 
   if (typeof document === "undefined") return null;
-  const destinos: Destino[] = datos
-    ? [{ userId: "ia", nombre: datos.agente }, ...datos.responsables.map((r) => ({ userId: r.userId, nombre: r.nombre }))]
-    : [];
+  const personas = personasACargo(elegidos);
+  const nombreDe = (id: string) => datos?.responsables.find((r) => r.userId === id)?.nombre ?? "";
+  const destino: Destino | null =
+    elegidos.principal === AGENTE
+      ? { userId: AGENTE, secundarios: [], nombre: datos?.agente ?? "el agente" }
+      : personas.length
+        ? {
+            userId: personas[0]!,
+            secundarios: personas.slice(1),
+            nombre: personas.map(nombreDe).filter(Boolean).join(" y "),
+          }
+        : null;
   return createPortal(
     <div
       ref={caja}
-      role="menu"
+      role="dialog"
       aria-label={`Asignar el chat de ${nombre}`}
-      style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 260) }}
-      className="fixed z-50 w-[220px] rounded-xl border border-border-strong bg-popover p-1.5 text-popover-foreground shadow-xl"
+      style={{ left: Math.min(x, window.innerWidth - 270), top: Math.min(y, window.innerHeight - 360) }}
+      className="fixed z-50 w-[260px] rounded-xl border border-border-strong bg-popover p-1.5 text-popover-foreground shadow-xl"
     >
       <p className="kicker px-2 pb-1 pt-1 text-text-3">Asignar a…</p>
       {!datos && <p className="px-2 py-1.5 text-[13px] text-text-3">Cargando…</p>}
-      {destinos.map((d) => (
-        <button
-          key={d.userId}
-          type="button"
-          role="menuitem"
-          onClick={() => void elegir(d)}
-          className="flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-[13px] hover:bg-accent"
-        >
-          {d.userId === "ia" ? <Bot className="size-3.5 text-text-3" /> : <UserRound className="size-3.5 text-text-3" />}
-          <span className="truncate">{d.nombre}</span>
-        </button>
-      ))}
+      {datos && (
+        <ListaResponsables valor={elegidos} equipo={datos.responsables} agente={datos.agente} onCambio={setElegidos} />
+      )}
       {error && <p className="px-2 py-1.5 text-[12px] text-destructive">{error}</p>}
+      {datos && (
+        <div className="mt-1 flex justify-end border-t px-1 pt-1.5">
+          <Button size="sm" disabled={!destino} onClick={() => destino && void elegir(destino)}>
+            Asignar
+          </Button>
+        </div>
+      )}
     </div>,
     document.body
   );
@@ -180,6 +192,7 @@ function VentanaCrearOportunidad({
     setError(null);
     const res = await asignar(contactId, {
       userId: destino.userId,
+      secundarios: destino.secundarios,
       crear: { tipo, edificioIds: edificio ? [edificio] : [], ambientes: ambientes.map(Number) },
     });
     if (!res?.ok) {
@@ -251,7 +264,8 @@ function VentanaCrearOportunidad({
         </label>
         <label className="block space-y-1">
           <span className="text-[12px] font-medium text-text-2">Edificio</span>
-          <Select value={edificio} onValueChange={setEdificio} placeholder="Elegí el edificio…" aria-label="Edificio" className="w-full">
+          <Select value={edificio} onValueChange={setEdificio} placeholder="Sin edificio (opcional)" aria-label="Edificio" className="w-full">
+            <option value="">Sin edificio</option>
             {edificios.map((e) => (
               <option key={e.id} value={e.id}>
                 {e.nombre}
@@ -276,14 +290,16 @@ function VentanaCrearOportunidad({
             ))}
           </Select>
         </label>
-        <p className="text-[12px] text-text-3">La unidad se elige en el paso siguiente, si el edificio tiene unidades cargadas.</p>
+        <p className="text-[12px] text-text-3">
+          Edificio y tipología son opcionales. La unidad se elige en el paso siguiente, si el edificio tiene unidades cargadas.
+        </p>
       </div>
       {error && <p className="mt-3 text-[12.5px] text-destructive">{error}</p>}
       <div className="mt-5 flex justify-end gap-2">
         <Button variant="outline" disabled={guardando} onClick={onCerrar}>
           Cancelar
         </Button>
-        <Button disabled={guardando || !edificio} onClick={() => void crear()}>
+        <Button disabled={guardando} onClick={() => void crear()}>
           {guardando ? "Creando…" : "Crear y asignar"}
         </Button>
       </div>

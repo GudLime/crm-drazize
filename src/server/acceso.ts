@@ -10,7 +10,7 @@ import { scoped } from "@/lib/db/tenant";
  * Visibilidad por rol (ver `lib/auth/roles.ts`). El admin ve todo; el
  * operador, lo que tiene asignado:
  *
- * - una **oportunidad** si es su responsable;
+ * - una **oportunidad** si es su responsable (principal o, v10, secundario);
  * - un **contacto** (y sus chats, mensajes, notas y adjuntos) si alguna de
  *   sus oportunidades es suya;
  * - una **tarea** si es su responsable, o en solo lectura si es de tipo
@@ -32,9 +32,17 @@ export function alcanceDe(s: SessionContext): Alcance {
 export const noEncontrado = (que = "Eso") => apiError(404, "not_found", `${que} no existe`);
 export const prohibido = (msg = "No tenés permiso para cambiar esto") => apiError(403, "forbidden", msg);
 
+/** v10 — Es responsable de la oportunidad `o` (alias SQL): principal o secundario. */
+function esResponsableSql(o: SQL, userId: string): SQL {
+  return sql`(${o}.responsable_user_id = ${userId} or exists (
+    select 1 from ${schema.oportunidadSecundario} s
+    where s.oportunidad_id = ${o}.id and s.user_id = ${userId}
+  ))`;
+}
+
 /** Oportunidades visibles: las suyas (operador) o todas (admin → sin condición). */
 export function oportunidadVisible(a: Alcance): SQL | undefined {
-  return a.admin ? undefined : eq(schema.oportunidad.responsableUserId, a.userId);
+  return a.admin ? undefined : esResponsableSql(sql`${schema.oportunidad}`, a.userId);
 }
 
 /**
@@ -47,7 +55,7 @@ export function contactoVisible(a: Alcance, col: AnyPgColumn): SQL | undefined {
     select 1 from ${schema.oportunidad} o
     where o.organization_id = ${a.organizationId}
       and o.contact_id = ${col}
-      and o.responsable_user_id = ${a.userId}
+      and ${esResponsableSql(sql.raw("o"), a.userId)}
   ) or exists (
     select 1 from ${schema.conversation} cv
     where cv.organization_id = ${a.organizationId}
@@ -72,10 +80,16 @@ export function contactoDeResponsables(a: Alcance, col: AnyPgColumn, pedido: str
       select 1 from ${schema.oportunidad} o
       where o.organization_id = ${a.organizationId}
         and o.contact_id = ${col}
-        and o.responsable_user_id in (${sql.join(
+        and (o.responsable_user_id in (${sql.join(
           personas.map((p) => sql`${p}`),
           sql`, `
-        )})
+        )}) or exists (
+          select 1 from ${schema.oportunidadSecundario} s
+          where s.oportunidad_id = o.id and s.user_id in (${sql.join(
+            personas.map((p) => sql`${p}`),
+            sql`, `
+          )})
+        ))
     )`);
   }
   if (ids.includes("sin")) {
@@ -99,7 +113,7 @@ export async function puedeVerOportunidad(a: Alcance, oportunidadId: string): Pr
         schema.oportunidad.organizationId,
         a.organizationId,
         eq(schema.oportunidad.id, oportunidadId),
-        eq(schema.oportunidad.responsableUserId, a.userId)
+        oportunidadVisible(a)
       )
     )
     .limit(1);
@@ -117,7 +131,7 @@ export async function puedeVerContacto(a: Alcance, contactId: string | null | un
         schema.oportunidad.organizationId,
         a.organizationId,
         eq(schema.oportunidad.contactId, contactId),
-        eq(schema.oportunidad.responsableUserId, a.userId)
+        oportunidadVisible(a)
       )
     )
     .limit(1);
@@ -191,7 +205,7 @@ export async function contactosVisibles(a: Alcance): Promise<Set<string> | null>
       scoped(
         schema.oportunidad.organizationId,
         a.organizationId,
-        eq(schema.oportunidad.responsableUserId, a.userId),
+        oportunidadVisible(a),
         isNotNull(schema.oportunidad.contactId)
       )
     );
