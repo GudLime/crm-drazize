@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { parseBody, withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { noEncontrado } from "@/server/acceso";
 import { resultadoDeLlamada } from "@/server/llamadas";
 
@@ -22,7 +22,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
     organizationId: session.organizationId,
     tareaId: id,
     userId: session.userId,
-    admin: esAdmin(session.role),
+    admin: veTodo(session.role),
     ...body.data,
   });
   if (!r) return noEncontrado("Esa tarea");

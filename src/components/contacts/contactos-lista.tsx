@@ -58,7 +58,10 @@ export function ContactosLista({
   onEditar,
   onEscribir,
   onArchivar,
+  turnos = false,
 }: {
+  /** v11 — Con Turnos: columnas de último y próximo turno, doctor y origen; sin los filtros de tipo y agente. */
+  turnos?: boolean;
   /** Cambia cuando algo se guardó afuera (alta, edición, importación): se vuelve a pedir. */
   version: number;
   onEditar: (c: ContactDto) => void;
@@ -108,7 +111,7 @@ export function ContactosLista({
   const total = datos?.total ?? 0;
   const paginas = Math.max(1, Math.ceil(total / POR_PAGINA_CONTACTOS));
   const activos = (Object.keys(filtros) as Filtro[]).filter((k) => filtros[k]);
-  const libres = (Object.keys(OPCIONES) as Filtro[]).filter((k) => !filtros[k]);
+  const libres = (Object.keys(OPCIONES) as Filtro[]).filter((k) => !filtros[k] && !(turnos && (k === "tipo" || k === "agente")));
   const ordenTexto = orden
     ? `${COLUMNAS.find((c) => c.clave === orden.clave)!.titulo} · ${
         orden.clave === "creado"
@@ -146,6 +149,34 @@ export function ContactosLista({
       valor: (c) => c.phone,
       celda: (c) => <span className="tabular-nums text-text-2">{c.phone ? formatPhone(c.phone) : "—"}</span>,
     },
+    ...(turnos
+      ? ([
+          {
+            clave: "ultimo",
+            titulo: "Último turno",
+            ancho: 140,
+            celda: (c) => <span className="text-text-2">{c.turnos?.ultimo ? fechaAlta(c.turnos.ultimo) : "—"}</span>,
+          },
+          {
+            clave: "proximo",
+            titulo: "Próximo",
+            ancho: 140,
+            celda: (c) => <span className="text-text-2">{c.turnos?.proximo ? fechaAlta(c.turnos.proximo) : "—"}</span>,
+          },
+          {
+            clave: "doctor",
+            titulo: "Doctor",
+            ancho: 190,
+            celda: (c) => <span className="truncate text-text-2">{c.turnos?.doctor ?? "—"}</span>,
+          },
+          {
+            clave: "origen",
+            titulo: "Origen",
+            ancho: 160,
+            celda: (c) => <span className="truncate text-text-2">{c.turnos?.origen ?? "—"}</span>,
+          },
+        ] satisfies ColumnaTabla<ContactDto>[])
+      : []),
     {
       clave: "creado",
       titulo: "Creado",

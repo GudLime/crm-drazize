@@ -12,8 +12,7 @@ import {
 import { agendaEnabled } from "@/server/agenda/flag";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { turnosEnabled } from "@/server/turnos/flag";
-import { leerConfigDespacho, urlSaludCerebro } from "@/server/brains/config";
-import { getBrainHealth } from "@/server/bot/status";
+import { problemaDelCerebro } from "@/server/bot/encendido";
 import { guardarVersionAnterior } from "@/server/agente/instrucciones-versiones";
 
 export const dynamic = "force-dynamic";
@@ -87,6 +86,8 @@ export const PUT = withAdmin(async (session, req: Request) => {
     .update(schema.agentProfile)
     .set({
       ...resto,
+      // v11 — Prenderla o apagarla desde el Agente es «hasta que la apaguen».
+      ...(resto.enabled !== undefined ? { encendidoHasta: null } : {}),
       ...(tools ? { tools: herramientasEfectivas(tools) } : {}),
       updatedAt: new Date(),
     })
@@ -95,20 +96,3 @@ export const PUT = withAdmin(async (session, req: Request) => {
   if (!updated[0]) return apiError(404, "not_found", "Perfil no encontrado");
   return Response.json({ ok: true });
 });
-
-/** Por qué no se puede encender el agente, o `null` si hay cerebro sano. */
-async function problemaDelCerebro(): Promise<string | null> {
-  const despacho = leerConfigDespacho();
-  if (!despacho.active) {
-    return despacho.problem === "sin_llave"
-      ? "Falta BOT_API_KEY: sin ella el CRM no puede despacharle a tu agente."
-      : despacho.problem === "url"
-        ? "BRAIN_DISPATCH_URL no es una dirección válida."
-        : "No hay un agente conectado. Conéctalo (BRAIN_DISPATCH_URL) y vuelve a encenderlo.";
-  }
-  const salud = await getBrainHealth(urlSaludCerebro() ?? undefined);
-  if (salud && !salud.reachable) {
-    return `Tu agente (${despacho.host}) no contesta. Revisa que esté corriendo y vuelve a intentar.`;
-  }
-  return null;
-}

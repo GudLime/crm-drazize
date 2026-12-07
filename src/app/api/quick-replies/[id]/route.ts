@@ -1,5 +1,5 @@
-import { apiError, parseBody, withAdmin } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
+import { apiError, parseBody, withGestion } from "@/lib/api";
+import { veTodo } from "@/lib/auth/roles";
 import {
   borrarRespuesta,
   editarRespuesta,
@@ -12,8 +12,8 @@ export const dynamic = "force-dynamic";
 type Params = { params: Promise<{ id: string }> };
 
 /** 049 — Editar una respuesta rápida: solo quien configura. */
-export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const PATCH = withGestion(async (session, req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra edita respuestas rápidas");
   }
   const { id } = await ctx.params;
@@ -28,8 +28,8 @@ export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
 });
 
 /** Borrar: solo quien configura. */
-export const DELETE = withAdmin(async (session, _req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const DELETE = withGestion(async (session, _req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra borra respuestas rápidas");
   }
   const { id } = await ctx.params;

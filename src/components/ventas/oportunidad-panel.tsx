@@ -1,6 +1,7 @@
 "use client";
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
+import { pideMotivo } from "@/lib/vocabulario";
 import { BotonesNuevaTarea } from "@/components/ventas/nueva-tarea";
 import { useCallback, useEffect, useState } from "react";
 import { Check } from "lucide-react";
@@ -239,7 +240,7 @@ export function OportunidadPanel({
 
             {!abierta ? (
               <div className="rounded-md border bg-subtle p-3">
-                <p className="text-[12px] text-text-2">No tiene una {singular} abierta.</p>
+                <p className="text-[12px] text-text-2">No tiene {enFrase(voc.plural)} en curso.</p>
                 {voc.inmobiliario && (
                   <Select
                     aria-label="Qué busca"
@@ -357,7 +358,9 @@ export function OportunidadPanel({
                         size="sm"
                         variant="outline"
                         disabled={guardando || abierta.estado === estado}
-                        onClick={() => setEligiendoCierre(estado)}
+                        onClick={() =>
+                          pideMotivo(voc, estado) ? setEligiendoCierre(estado) : void cambiarOportunidad({ estado, motivoCierre: null })
+                        }
                       >
                         {nombreEstado(voc, estado)}
                       </Button>

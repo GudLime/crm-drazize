@@ -13,6 +13,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { OportunidadPanel } from "@/components/ventas/oportunidad-panel";
 import { ReservasDeLaPersona } from "@/components/reservas/reservas-de-la-persona";
+import { PacienteEnPagina } from "@/components/turnos/paciente-turnos";
 import { WhatsAppLogo } from "@/components/whatsapp-logo";
 import type { AnuncioDto, ContactDto, FichaDto, FichaValue } from "@/lib/types";
 import { formatearTelefono } from "@/lib/telefono-formato";
@@ -29,7 +30,7 @@ import { useVocabulario } from "@/components/vocabulario";
 
 const TARJETA = "rounded-tarjeta border border-border bg-card shadow-tarjeta";
 
-export function ContactoClient({ reservas = false }: { reservas?: boolean }) {
+export function ContactoClient({ reservas = false, turnos = false }: { reservas?: boolean; turnos?: boolean }) {
   const { id } = useParams<{ id: string }>();
   const voc = useVocabulario();
   const volver = useVolver("/contacts");
@@ -144,6 +145,8 @@ export function ContactoClient({ reservas = false }: { reservas?: boolean }) {
             </div>
           )}
         </section>
+
+        {turnos && <PacienteEnPagina contactId={contacto.id} tarjeta={TARJETA} />}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-4">

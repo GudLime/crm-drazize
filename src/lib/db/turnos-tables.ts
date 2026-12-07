@@ -47,6 +47,10 @@ export const turnoAjustes = pgTable("turno_ajustes", {
   politicaCancelacion: text("politica_cancelacion"),
   /** v11 — Los turnos que da el agente quedan en Preagenda hasta que alguien del equipo los confirma. */
   agenteEnPreagenda: boolean("agente_en_preagenda").notNull().default(false),
+  /** v11 — Solo se dan turnos hasta el fin del mes siguiente (la disponibilidad se pide mes a mes). */
+  hastaMesSiguiente: boolean("hasta_mes_siguiente").notNull().default(false),
+  /** v11 — La plantilla de WhatsApp (por nombre) con la que se confirman los turnos de mañana. */
+  plantillaConfirmacion: text("plantilla_confirmacion"),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 
@@ -92,6 +96,8 @@ export const turnoTipo = pgTable(
     profesionales: jsonb("profesionales").$type<string[]>().notNull().default([]),
     /** v11 — Duración con un profesional en particular (`{id: minutos}`); el resto usa `duracionMinutos`. */
     duraciones: jsonb("duraciones").$type<Record<string, number>>().notNull().default({}),
+    /** v11 — El valor con un profesional en particular (`{id: centavos}`); el resto usa `honorarioCentavos`. */
+    honorarios: jsonb("honorarios").$type<Record<string, number>>().notNull().default({}),
     orden: integer("orden").notNull().default(0),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
@@ -153,6 +159,10 @@ export const turno = pgTable(
     notas: text("notas"),
     /** v11 — Va encima de otro turno: no ocupa horario ni lo pide libre. */
     sobreturno: boolean("sobreturno").notNull().default(false),
+    /** v11 — Lo que pagó: el valor del tipo con su profesional el día que asistió. */
+    importeCentavos: integer("importe_centavos"),
+    /** v11 — Cuándo salió la plantilla de confirmación del día anterior (null = no salió). */
+    confirmacionEnviadaAt: timestamp("confirmacion_enviada_at", { withTimezone: true }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

@@ -17,3 +17,15 @@
 - [x] T12 Pantallas: `components/turnos/agenda*.tsx` (Día con clic y arrastre, Semana, Mes, ventanas) y Configuración → Turnos (paso propio, horarios fijos, duración con cada uno, Preagenda).
 - [x] T13 `scripts/e2e-agenda.mjs` en verde y `scripts/e2e-turnos.mjs` sigue en verde.
 
+
+## v11 — El prototipo completo (consultorio)
+
+- [x] T14 Etapas y motivos por cliente: `cierresConMotivo` (solo «No calificado» pide motivo); Ausente es «Cancela» con el motivo «No asistió al turno».
+- [x] T15 Rol «Gestión» (`ROL_GESTION`, `veTodo`, `withGestion`): ve y gestiona todo sin configurar la instancia; el dueño lo elige al crear la cuenta y lo cambia después.
+- [x] T16 Interruptor de la IA en el menú (`menu.interruptorIa`) con «hasta mañana a las 8» o «hasta el lunes» (`agent_profile.encendido_hasta`, migración 0080).
+- [x] T17 Migración 0081: valor por profesional (`turno_tipo.honorarios`), importe del turno que asistió, «turnos solo este mes y el siguiente», plantilla de confirmación y su envío.
+- [x] T18 Agenda: arrastrar un turno lo mueve (con confirmación); la franja libre a la derecha elige un rango aunque haya turnos. «Agenda de mañana» por doctor para imprimir.
+- [x] T19 Hoy (`/hoy`): preagendas, chats sin responder, turnos de hoy y confirmaciones de mañana por plantilla (409 hasta que Meta la apruebe).
+- [x] T20 Bandeja (`bandeja` en el archivo del cliente): vistas Necesitan respuesta, Derivadas por la IA, Todas y Cerrados; etiquetas IA derivó, Pide turno y Paciente; Paciente y Turnos en el panel; pestaña «Confirmar turno»; `{doctor}`, `{dia}` y `{hora}` en respuestas rápidas.
+- [x] T21 Turnos en tablero por etapa con Asiste, Cancela y No calificado; Pacientes con último y próximo turno, doctor y origen; la página del paciente con su historial; Resultados con la sección del consultorio.
+- [x] T22 `scripts/e2e-agenda.mjs` y `scripts/e2e-turnos.mjs` en verde, con los chequeos v11.

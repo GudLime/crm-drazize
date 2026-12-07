@@ -80,7 +80,8 @@ export function DetalleTurno({
   const p = profesionales.find((x) => x.id === turno.profesionalId);
   const color = colorDe(p?.orden ?? 0);
   const fin = turno.desde + turno.duracionMinutos;
-  const abierto = PREAGENDA.has(turno.estado) || turno.estado === "reservo";
+  const abierto = !turno.ausente && (PREAGENDA.has(turno.estado) || turno.estado === "reservo");
+  const estadoTexto = turno.ausente ? "Ausente" : nombreEstado(voc, turno.estado);
 
   async function accion(a: "confirmar" | "asistio" | "ausente" | "cancelar" | "deshacer", hecho: string) {
     setEnviando(true);
@@ -122,14 +123,14 @@ export function DetalleTurno({
     await onCambio();
   }
 
-  const chip = estiloDeTurno(turno.estado, color);
+  const chip = estiloDeTurno(turno.ausente ? "no_calificado" : turno.estado, color);
   return (
     <Ventana
       titulo={turno.nombre}
       detalle={`${conMayuscula(fechaLarga(fecha))} · ${aHora(turno.desde)} a ${aHora(fin)}`}
       accion={
         <span className="whitespace-nowrap rounded-full px-2.5 py-1 text-[12px] font-bold" style={chip}>
-          {nombreEstado(voc, turno.estado)}
+          {estadoTexto}
         </span>
       }
       onCerrar={onCerrar}
@@ -219,8 +220,8 @@ export function DetalleTurno({
                 >
                   {nombreEstado(voc, "compro")}
                 </Button>
-                <Button variant="outline" onClick={() => void accion("ausente", nombreEstado(voc, "no_calificado"))} disabled={enviando}>
-                  {nombreEstado(voc, "no_calificado")}
+                <Button variant="outline" onClick={() => void accion("ausente", "ausente")} disabled={enviando}>
+                  Ausente
                 </Button>
                 <Button
                   variant="outline"
@@ -237,12 +238,12 @@ export function DetalleTurno({
                 </Button>
               </>
             )}
-            {(turno.estado === "compro" || turno.estado === "no_calificado") && (
+            {(turno.estado === "compro" || turno.ausente) && (
               <Button variant="outline" onClick={() => void accion("deshacer", "vuelve a confirmado")} disabled={enviando}>
                 Deshacer
               </Button>
             )}
-            {turno.estado !== "perdido" && (
+            {turno.estado !== "perdido" && !turno.ausente && (
               <Button variant="outline" className="text-danger-text" onClick={() => setCancelando(true)} disabled={enviando}>
                 Cancelar turno
               </Button>
@@ -307,6 +308,62 @@ export function DetalleBloqueo({
           </Button>
           <Button variant="outline" className="text-danger-text" onClick={() => void quitar()} disabled={enviando}>
             Quitar el bloqueo
+          </Button>
+        </div>
+      </div>
+    </Ventana>
+  );
+}
+
+/** v11 — Confirmar que un turno arrastrado pasa a otro horario. */
+export function ConfirmarMover({
+  turno,
+  desde,
+  fecha,
+  zona,
+  onCerrar,
+  onCambio,
+}: {
+  turno: TurnoDia;
+  desde: number;
+  fecha: string;
+  zona: string;
+  onCerrar: () => void;
+  onCambio: () => Promise<void> | void;
+}) {
+  const avisar = useAvisoGuardado();
+  const [enviando, setEnviando] = useState(false);
+
+  async function mover() {
+    setEnviando(true);
+    const res = await fetch(`/api/turnos/${turno.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ inicio: instante(fecha, desde, zona), profesionalId: turno.profesionalId }),
+    }).catch(() => null);
+    setEnviando(false);
+    if (!res?.ok) {
+      avisar(await mensajeDe(res, "No se pudo mover el turno"), "error");
+      onCerrar();
+      return;
+    }
+    avisar(`${turno.nombre}: pasó a las ${aHora(desde)}`);
+    onCerrar();
+    await onCambio();
+  }
+
+  return (
+    <Ventana titulo={`¿Mover el turno de ${turno.nombre}?`} detalle={conMayuscula(fechaLarga(fecha))} onCerrar={onCerrar}>
+      <div className="space-y-4">
+        <p className="text-sm text-text-2">
+          De las {aHora(turno.desde)} a las <strong>{aHora(desde)}</strong>. Si ya le confirmaron el horario, avisale al paciente del cambio.
+        </p>
+        <div className="flex justify-end gap-2">
+          <Button variant="ghost" onClick={onCerrar}>
+            No, dejarlo
+          </Button>
+          <Button onClick={() => void mover()} disabled={enviando}>
+            {enviando ? "Moviendo…" : "Mover"}
           </Button>
         </div>
       </div>

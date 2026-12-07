@@ -7,7 +7,8 @@ export type ConversationDto = {
   /** 014: canal de la conversacion, para el distintivo de la bandeja. */
   channel: Channel;
   /** v7 — `deLaEmpresa`: el contacto es de la empresa (tipo «propio»): fuera de los flujos. */
-  contact: { id: string; name: string; phone: string | null; deLaEmpresa?: boolean };
+  /** v11 — `paciente`: ya asistió a un turno. */
+  contact: { id: string; name: string; phone: string | null; deLaEmpresa?: boolean; paciente?: boolean };
   stageName: string | null;
   /**
    * v8 — La oportunidad del contacto (la abierta, o la última cerrada): su
@@ -169,6 +170,8 @@ export type ContactDto = {
   aiPaused?: boolean;
   /** Cambios 23/11 — Cuándo se dio de alta (columna «Creado»). */
   createdAt?: string;
+  /** v11 — Con Turnos: último turno al que vino, el próximo, su doctor y el origen. */
+  turnos?: { ultimo: string | null; proximo: string | null; doctor: string | null; origen: string | null };
 };
 
 /* ============================================================

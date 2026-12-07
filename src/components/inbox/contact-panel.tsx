@@ -33,6 +33,7 @@ import { useVocabulario } from "@/components/vocabulario";
 import { OportunidadPanel } from "@/components/ventas/oportunidad-panel";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
+import { PacienteYTurnos } from "@/components/turnos/paciente-turnos";
 
 
 export function ContactPanel({
@@ -42,9 +43,12 @@ export function ContactPanel({
   onDeleteConversation,
   onClose,
   agenda = false,
+  turnos = false,
 }: {
   /** v3 — Con la Agenda, «Reunión» en la tira de tareas crea una cita. */
   agenda?: boolean;
+  /** v11 — Con Turnos, el panel suma Paciente y Turnos. */
+  turnos?: boolean;
   conversation: ConversationDto;
   /** Aumenta con cada evento SSE relevante: dispara un refetch en vivo. */
   refreshKey?: number;
@@ -303,6 +307,8 @@ export function ContactPanel({
             ) : null
           }
         />
+
+        {turnos && <PacienteYTurnos contactId={contactId} refreshKey={refreshKey} />}
 
         {/* Ficha: lo que se SABE del lead. Va antes de Notas —lo que alguien
             OPINA— porque es lo que se consulta a mitad de una conversación. */}

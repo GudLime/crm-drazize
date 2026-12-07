@@ -1,5 +1,5 @@
 import { SettingsNav } from "@/components/settings/settings-nav";
-import { soloAdminEnPagina } from "@/server/auth/solo-admin";
+import { soloGestionEnPagina } from "@/server/auth/solo-admin";
 import { agendaEnabled } from "@/server/agenda/flag";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { turnosEnabled } from "@/server/turnos/flag";
@@ -14,8 +14,9 @@ export const dynamic = "force-dynamic";
 export default async function SettingsLayout({
   children,
 }: Readonly<{ children: React.ReactNode }>) {
-  // Visibilidad por rol: Configuración es del admin.
-  await soloAdminEnPagina();
+  // Visibilidad por rol: Configuración es del admin; v11, el rol de gestión ve
+  // solo lo operativo (cada página de lo demás lo devuelve a la Bandeja).
+  const role = await soloGestionEnPagina();
   return (
     <div className="flex h-full flex-col">
       <header className="border-b px-4 py-3 sm:px-6 sm:py-4">
@@ -24,6 +25,7 @@ export default async function SettingsLayout({
       {/* En móvil las pestañas van arriba (en fila), no como columna lateral. */}
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         <SettingsNav
+          role={role}
           agenda={agendaEnabled()}
           reservas={reservasEnabled()}
           turnos={turnosEnabled()}

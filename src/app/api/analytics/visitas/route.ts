@@ -1,5 +1,5 @@
 import { apiError, withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { filtrosDeRequest } from "@/server/analytics/filtros";
 import { PeriodError, periodFromRequest } from "@/server/analytics/period";
 import { visitasDelPeriodo } from "@/server/analytics/visitas";
@@ -15,7 +15,7 @@ export const GET = withAuth(async (session, req: Request) => {
   try {
     const period = await periodFromRequest(session.organizationId, url);
     return Response.json(
-      await visitasDelPeriodo(session.organizationId, session.userId, esAdmin(session.role), period, filtrosDeRequest(url))
+      await visitasDelPeriodo(session.organizationId, session.userId, veTodo(session.role), period, filtrosDeRequest(url))
     );
   } catch (err) {
     if (err instanceof PeriodError) return apiError(422, "invalid_period", err.message);

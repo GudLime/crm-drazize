@@ -1,6 +1,7 @@
 "use client";
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
+import { pideMotivo } from "@/lib/vocabulario";
 import Link from "next/link";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useVolver } from "@/components/volver";
@@ -818,7 +819,8 @@ function BarraConCierreAparte({
                   marcado={cierre === estado}
                   onClick={() => {
                     cerrar();
-                    setEligiendo(cierre);
+                    if (pideMotivo(voc, cierre)) setEligiendo(cierre);
+                    else void onCambiar(cierre, null);
                   }}
                 >
                   {nombreEstado(voc, cierre)}
@@ -933,7 +935,7 @@ function BarraConPasoDeCierre({
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-subtle p-3">
           <span className="mr-1 text-[12.5px] font-medium text-text-2">Cerrar como</span>
           {cierres.map((cierre) => (
-            <Button key={cierre} size="sm" variant="outline" disabled={cierre === estado} onClick={() => setEligiendo(cierre)}>
+            <Button key={cierre} size="sm" variant="outline" disabled={cierre === estado} onClick={() => (pideMotivo(voc, cierre) ? setEligiendo(cierre) : void onCambiar(cierre, null))}>
               {nombreEstado(voc, cierre)}
             </Button>
           ))}

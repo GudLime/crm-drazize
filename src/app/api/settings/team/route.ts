@@ -5,6 +5,7 @@ import { getAuth, runInternalSignup } from "@/lib/auth";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
+import { ROL_GESTION } from "@/lib/auth/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +37,8 @@ const createSchema = z.object({
   name: z.string().trim().min(1).max(120),
   email: z.string().trim().email(),
   password: z.string().min(8).max(128),
+  /** v11 — Miembro (ve lo suyo) o Gestión (ve y gestiona todo, sin configurar la instancia). */
+  role: z.enum(["member", ROL_GESTION]).default("member"),
 });
 
 /** Alta de cuenta de equipo (owner only): email + contraseña temporal (FR-061). */
@@ -75,7 +78,7 @@ export const POST = withAdmin(async (session, req: Request) => {
       id: newId("member"),
       organizationId: session.organizationId,
       userId: newUserId,
-      role: "member",
+      role: body.data.role,
     })
     .onConflictDoNothing();
 

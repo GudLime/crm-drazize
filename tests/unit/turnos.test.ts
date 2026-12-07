@@ -257,7 +257,8 @@ describe("lo que lee el agente (072)", () => {
       "Horario de atención de Dr. Leandro Azize: lunes, martes, jueves y viernes de 8 a 15; miércoles de 13 a 18:45."
     );
     expect(lineas).toContain("Especialidad de Dr. Leandro José Azize: Clínica médica.");
-    expect(lineas).toContain("Primera consulta en el consultorio: dura 40 minutos y cuesta $25.000.");
+    expect(lineas).toContain("Primera consulta en el consultorio: dura 40 minutos.");
+    expect(lineas).toContain("Valor de Primera consulta en el consultorio: $25.000.");
     expect(lineas).toContain("Control en el consultorio: dura 20 minutos y la da Dr. Leandro Azize.");
     expect(lineas).toContain("Coberturas del consultorio: Solo particular, con factura para reintegro");
     expect(lineas.some((l) => l.startsWith("Dr. Leandro Azize no atiende del jueves 24 de diciembre"))).toBe(true);

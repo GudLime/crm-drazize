@@ -742,6 +742,8 @@ export const agentProfile = pgTable(
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
     enabled: boolean("enabled").notNull().default(false),
+    /** v11 — Prendida hasta esta hora (mañana a las 8, el lunes): después cuenta como apagada. */
+    encendidoHasta: timestamp("encendido_hasta", { withTimezone: true }),
     name: text("name").notNull().default("Asistente"),
     tone: text("tone"),
     instructions: text("instructions"),

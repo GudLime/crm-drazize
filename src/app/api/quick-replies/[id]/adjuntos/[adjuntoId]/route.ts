@@ -1,5 +1,5 @@
-import { apiError, withAdmin, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
+import { apiError, withGestion, withAuth } from "@/lib/api";
+import { veTodo } from "@/lib/auth/roles";
 import { leerAdjunto, QuickReplyError, quitarAdjunto } from "@/server/quick-replies";
 
 export const dynamic = "force-dynamic";
@@ -26,8 +26,8 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   }
 });
 
-export const DELETE = withAdmin(async (session, _req: Request, ctx: Params) => {
-  if (!canConfigure(session.role)) {
+export const DELETE = withGestion(async (session, _req: Request, ctx: Params) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra edita respuestas rápidas");
   }
   const { id, adjuntoId } = await ctx.params;

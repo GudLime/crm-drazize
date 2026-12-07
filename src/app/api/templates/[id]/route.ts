@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { z } from "zod";
-import { apiError, parseBody, withAdmin } from "@/lib/api";
+import { apiError, parseBody, withGestion } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { entradaValida } from "@/lib/plantilla-mapeo";
@@ -16,7 +16,7 @@ const patchSchema = z.object({
 });
 
 /** v9 — Guardar qué dato del CRM va en cada variable de la plantilla. */
-export const PATCH = withAdmin(async (session, req: Request, ctx: Params) => {
+export const PATCH = withGestion(async (session, req: Request, ctx: Params) => {
   const { id } = await ctx.params;
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;

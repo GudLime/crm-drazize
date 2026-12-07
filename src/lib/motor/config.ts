@@ -318,6 +318,14 @@ const vocabularioOportunidadSchema = z.object({
     .min(2),
   /** Los motivos de cierre que se ofrecen. Sin la lista, los de siempre. */
   motivosCierre: z.array(z.string().trim().min(1).max(80)).min(1).max(40).optional(),
+  /**
+   * v11 — Los cierres que piden motivo (y lo exigen). Sin la lista, todos lo
+   * ofrecen como siempre; con ella, los demás se cierran directo: un
+   * consultorio pide el motivo de «No calificado» y no el de «Asiste».
+   */
+  cierresConMotivo: z
+    .array(z.enum(["recibido", "en_charlas", "conoce_informacion", "visito", "reservo", "compro", "no_calificado", "perdido"]))
+    .optional(),
   /** Cerrar sola la que no responde (Ajustes → Ventas). Apagado, nunca corre. */
   cierrePorSinRespuesta: z.boolean().default(true),
   /**
@@ -336,6 +344,8 @@ const vocabularioOportunidadSchema = z.object({
 
 /** 071 — Las pantallas del menú que un cliente puede reordenar, renombrar u ocultar. */
 export const PANTALLAS_MENU = [
+  // v11 — El día del consultorio (bandera TURNOS): preagendas, chats y turnos de hoy.
+  "hoy",
   "inicio",
   "inbox",
   "pipeline",
@@ -363,6 +373,22 @@ const menuSchema = z.object({
   trabajo: z.array(z.enum(PANTALLAS_MENU)).min(1).max(PANTALLAS_MENU.length).optional(),
   nombres: z.partialRecord(z.enum(PANTALLAS_MENU), z.string().trim().min(1).max(30)).optional(),
   ocultar: z.array(z.enum(PANTALLAS_OCULTABLES)).max(PANTALLAS_OCULTABLES.length).optional(),
+  /** v11 — El interruptor de la IA en el menú, para quien gestiona (con «hasta mañana a las 8»). */
+  interruptorIa: z.boolean().optional(),
+});
+
+/**
+ * v11 — Las pestañas de la Bandeja, en orden. Sin `bandeja`, las de siempre
+ * (Abiertos y Cerrados). `etiquetas` marca cada chat con «IA derivó», «Pide
+ * turno» o «Paciente».
+ */
+export const PESTANAS_BANDEJA = ["necesitan_respuesta", "derivadas", "todas", "cerrados"] as const;
+export type PestanaBandeja = (typeof PESTANAS_BANDEJA)[number];
+const bandejaSchema = z.object({
+  pestanas: z.array(z.enum(PESTANAS_BANDEJA)).min(1).max(PESTANAS_BANDEJA.length).optional(),
+  etiquetas: z.boolean().optional(),
+  /** Quien ve todo arranca viendo los chats de todo el equipo (un consultorio no reparte chats). */
+  deTodos: z.boolean().optional(),
 });
 
 /**
@@ -404,6 +430,8 @@ export const configClienteSchema = z.object({
   menu: menuSchema.optional(),
   /** Cambios 23/11 — Qué bloques muestra el Inicio y en qué orden (ver arriba). */
   inicio: inicioSchema.optional(),
+  /** v11 — Las pestañas y etiquetas de la Bandeja (ver arriba). */
+  bandeja: bandejaSchema.optional(),
   /** Cambios 25/11 — El panel del chat. `ficha: false` no muestra la ficha (el CRM la sigue leyendo). */
   chat: z.object({ ficha: z.boolean().default(true) }).optional(),
   objetos: z.array(objetoSchema).default([]),

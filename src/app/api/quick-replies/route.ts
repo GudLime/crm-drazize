@@ -1,5 +1,5 @@
-import { apiError, parseBody, withAdmin, withAuth } from "@/lib/api";
-import { canConfigure } from "@/lib/auth/roles";
+import { apiError, parseBody, withGestion, withAuth } from "@/lib/api";
+import { veTodo } from "@/lib/auth/roles";
 import {
   crearRespuesta,
   listarRespuestas,
@@ -14,13 +14,13 @@ export const GET = withAuth(async (session) => {
   return Response.json({
     respuestas: await listarRespuestas(session.organizationId),
     // El menú vacío ofrece ir a Ajustes solo a quien puede crearlas.
-    puedeEditar: canConfigure(session.role),
+    puedeEditar: veTodo(session.role),
   });
 });
 
 /** Crear: solo quien configura. */
-export const POST = withAdmin(async (session, req: Request) => {
-  if (!canConfigure(session.role)) {
+export const POST = withGestion(async (session, req: Request) => {
+  if (!veTodo(session.role)) {
     return apiError(403, "forbidden", "Solo quien administra crea respuestas rápidas");
   }
   const body = await parseBody(req, respuestaSchema);

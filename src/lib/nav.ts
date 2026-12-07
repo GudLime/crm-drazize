@@ -15,6 +15,7 @@ import {
   Tag,
   Users,
   type LucideIcon,
+  Sun,
 } from "lucide-react";
 import { canConfigure } from "@/lib/auth/roles";
 import type { ObjetoMenuDto } from "@/lib/motor/dto";
@@ -96,6 +97,8 @@ export function appNavGroups({
   };
   // Inicio del vendedor: lo primero que se ve al entrar.
   poner("inicio", { href: "/inicio", label: "Inicio", icon: House });
+  // v11 — El día del consultorio: solo con turnos, y solo si el cliente lo pone en su menú.
+  poner("hoy", { href: "/hoy", label: "Hoy", icon: Sun }, turnos && Boolean(v.menu.trabajo?.includes("hoy")));
   poner("inbox", { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true });
   poner("pipeline", { href: "/pipeline", label: "Pipeline", icon: Kanban }, admin);
   poner("contacts", { href: "/contacts", label: "Contactos", icon: Users });

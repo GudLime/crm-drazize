@@ -9,6 +9,8 @@ import { HygieneSection } from "./hygiene-section";
 import { OportunidadesResumen } from "./oportunidades-resumen";
 import type { EstadisticasOportunidadesDto } from "@/lib/estadisticas-oportunidades";
 import { VisitasSection } from "./visitas-section";
+import { TurnosSection } from "./turnos-section";
+import type { TurnosResultadosDto } from "@/server/analytics/turnos";
 import { useVocabulario } from "@/components/vocabulario";
 import { nombrePantalla } from "@/lib/vocabulario";
 
@@ -63,7 +65,10 @@ export function ResultsClient({
   currency,
   today,
   admin = true,
+  turnos = false,
 }: {
+  /** v11 — Con Turnos: la sección de turnos en lugar de Visitas. */
+  turnos?: boolean;
   /** Visibilidad por rol: el operador ve solo las estadísticas de sus oportunidades. */
   admin?: boolean;
   currency: string;
@@ -80,6 +85,7 @@ export function ResultsClient({
     filtros: {},
   }));
   const [visitas, setVisitas] = useState<Block<VisitasDto>>(inicial);
+  const [deTurnos, setDeTurnos] = useState<Block<TurnosResultadosDto>>(inicial);
   const [hygiene, setHygiene] = useState<Block<HygieneBlockDto>>(inicial);
   const [ops, setOps] = useState<Block<EstadisticasOportunidadesDto>>(inicial);
 
@@ -88,9 +94,10 @@ export function ResultsClient({
     // Visitas reemplaza a Ventas; «Origen y anuncios» y «El agente» salieron por
     // ahora (sus endpoints siguen). El operador ve solo las de sus oportunidades.
     const q = parametrosResultados(barra.rango, barra.edificioIds, barra.filtros);
-    void cargar(`/api/analytics/visitas?${q.toString()}`, setVisitas, ctl.signal);
+    if (turnos) void cargar(`/api/analytics/turnos?${q.toString()}`, setDeTurnos, ctl.signal);
+    else void cargar(`/api/analytics/visitas?${q.toString()}`, setVisitas, ctl.signal);
     return () => ctl.abort();
-  }, [barra]);
+  }, [barra, turnos]);
 
   // Paso 7 — Oportunidades: depende del rango y de «Ver por» / filtros.
   useEffect(() => {
@@ -115,15 +122,16 @@ export function ResultsClient({
         <div className="min-w-0">
           <h2 className="text-[17px] font-bold tracking-tight">{nombrePantalla(voc, "results", "Resultados")}</h2>
           <p className="text-xs text-text-3">
-            {voc.plural}, visitas y qué se está cayendo.
+            {turnos ? `${voc.plural}, consultas y de dónde llegan.` : `${voc.plural}, visitas y qué se está cayendo.`}
           </p>
         </div>
       </header>
       <BarraResultados hoy={today} admin={admin} valor={barra} onCambio={setBarra} />
 
       <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-3 sm:p-6">
+        {turnos && <TurnosSection {...deTurnos} />}
         <OportunidadesResumen {...ops} />
-        <VisitasSection {...visitas} />
+        {!turnos && <VisitasSection {...visitas} />}
         {admin && <HygieneSection {...hygiene} currency={currency} />}
       </div>
     </div>

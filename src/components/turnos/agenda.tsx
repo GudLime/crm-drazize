@@ -1,9 +1,10 @@
 "use client";
 
-import { ChevronLeft, ChevronRight } from "lucide-react";
+import { ChevronLeft, ChevronRight, Printer } from "lucide-react";
+import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Button } from "@/components/ui/button";
+import { Button, buttonVariants } from "@/components/ui/button";
 import { EmptyState } from "@/components/ui/empty-state";
 import { CalendarClock } from "lucide-react";
 import { useVocabulario } from "@/components/vocabulario";
@@ -32,7 +33,7 @@ import {
 import { AgendaDia, type PedidoNuevo } from "./agenda-dia";
 import { AgendaMes } from "./agenda-mes";
 import { AgendaSemana } from "./agenda-semana";
-import { DetalleBloqueo, DetalleTurno, NuevoEnAgenda, type Borrador } from "./agenda-ventanas";
+import { ConfirmarMover, DetalleBloqueo, DetalleTurno, NuevoEnAgenda, type Borrador } from "./agenda-ventanas";
 import { TurnosDelDia } from "./turnos-del-dia";
 
 /**
@@ -66,6 +67,7 @@ export function Agenda() {
   const [origenes, setOrigenes] = useState<string[]>([]);
   const [doctor, setDoctor] = useState<string>("todos");
   const [turno, setTurno] = useState<TurnoDia | null>(null);
+  const [mover, setMover] = useState<{ turno: TurnoDia; desde: number } | null>(null);
   const [bloqueo, setBloqueo] = useState<BloqueoDia | null>(null);
   const [borrador, setBorrador] = useState<(Borrador & { soloBloqueo?: boolean }) | null>(null);
   const [proximo, setProximo] = useState(false);
@@ -279,6 +281,12 @@ export function Agenda() {
           >
             Bloquear horario
           </Button>
+          <Link
+            href={`/turnos/imprimir?fecha=${sumarDias(d.hoy, 1)}${doctor !== "todos" ? `&doctor=${doctor}` : ""}`}
+            className={buttonVariants({ variant: "outline" })}
+          >
+            <Printer className="size-4" /> Agenda de mañana
+          </Link>
         </div>
       </div>
 
@@ -363,6 +371,7 @@ export function Agenda() {
           onTurno={setTurno}
           onBloqueo={setBloqueo}
           onNuevo={nuevoDesdeGrilla}
+          onMover={(t, desde) => setMover({ turno: t, desde })}
         />
       ) : vista === "semana" ? (
         semana ? (
@@ -377,13 +386,15 @@ export function Agenda() {
           <p className="text-sm text-text-3">Cargando…</p>
         )
       ) : (
-        <TurnosDelDia fecha={fecha} embebido visibles={visibles} />
+        <TurnosDelDia fecha={fecha} embebido visibles={visibles} onTurno={setTurno} />
       )}
 
       {vista === "dia" && profesionales.length > 0 && (
         <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border bg-card px-4 py-3 text-[13.5px]">
           <strong>Referencias</strong>
-          <span className="text-text-3">Tocá un turno para ver su detalle. Arrastrá para un sobreturno o un bloqueo.</span>
+          <span className="text-text-3">
+            Tocá un turno para ver su detalle y arrastralo para cambiarle el horario. Para un sobreturno o un bloqueo, arrastrá desde un hueco o desde la franja libre a la derecha.
+          </span>
           {[
             { estado: "visito", texto: nombreEstado(voc, "visito"), orden: 0 },
             ...profesionales.map((p) => ({
@@ -394,7 +405,7 @@ export function Agenda() {
             { estado: "compro", texto: nombreEstado(voc, "compro"), orden: 0 },
             {
               estado: "no_calificado",
-              texto: nombreEstado(voc, "no_calificado"),
+              texto: "Ausente",
               orden: 0,
             },
           ].map((r) => (
@@ -409,6 +420,9 @@ export function Agenda() {
 
       {turno && (
         <DetalleTurno turno={turno} fecha={d.fecha} zona={zona} profesionales={cortos} onCerrar={() => setTurno(null)} onCambio={cargar} />
+      )}
+      {mover && (
+        <ConfirmarMover turno={mover.turno} desde={mover.desde} fecha={d.fecha} zona={zona} onCerrar={() => setMover(null)} onCambio={cargar} />
       )}
       {bloqueo && <DetalleBloqueo bloqueo={bloqueo} zona={zona} onCerrar={() => setBloqueo(null)} onCambio={cargar} />}
       {borrador && (

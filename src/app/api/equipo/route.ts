@@ -1,5 +1,5 @@
 import { withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { listarEquipo } from "@/server/ventas";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,6 @@ export const GET = withAuth(async (session) => {
   return Response.json({
     equipo: await listarEquipo(session.organizationId),
     yo: session.userId,
-    admin: esAdmin(session.role),
+    admin: veTodo(session.role),
   });
 });

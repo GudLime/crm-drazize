@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { apiError, parseBody, withAuth } from "@/lib/api";
-import { esAdmin } from "@/lib/auth/roles";
+import { veTodo } from "@/lib/auth/roles";
 import { PAGINAS_CON_VISTAS, vistaEntradaSchema } from "@/lib/vistas";
 import { crearVista, listarVistas } from "@/server/vistas";
 
@@ -13,7 +13,7 @@ export const GET = withAuth(async (session, req: Request) => {
   const p = pagina.safeParse(new URL(req.url).searchParams.get("pagina"));
   if (!p.success) return apiError(422, "invalid_body", "Página desconocida");
   const q = { organizationId: session.organizationId, userId: session.userId };
-  return Response.json({ ...(await listarVistas(q, p.data)), yo: session.userId, admin: esAdmin(session.role) });
+  return Response.json({ ...(await listarVistas(q, p.data)), yo: session.userId, admin: veTodo(session.role) });
 });
 
 const crearSchema = vistaEntradaSchema.extend({ pagina, compartida: z.boolean().default(false) });

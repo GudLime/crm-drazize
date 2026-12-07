@@ -1,4 +1,4 @@
-import type { BloqueInicio, ConfigCliente, PantallaMenu } from "@/lib/motor/config";
+import type { BloqueInicio, ConfigCliente, PantallaMenu, PestanaBandeja } from "@/lib/motor/config";
 import {
   CAMINO_OPORTUNIDAD,
   ESTADOS_ABIERTOS,
@@ -37,6 +37,8 @@ export type Vocabulario = {
   /** Las de cierre (las que no son abiertas), en el orden de `estados`. */
   cierres: EstadoOportunidad[];
   motivos: string[];
+  /** v11 — Los cierres que piden motivo; null = todos (lo de siempre). */
+  cierresConMotivo: EstadoOportunidad[] | null;
   /** El botón que abre el cierre en la barra de avance. */
   etiquetaCerrar: string;
   /**
@@ -60,9 +62,13 @@ export type Vocabulario = {
     trabajo: PantallaMenu[] | null;
     nombres: Partial<Record<PantallaMenu, string>>;
     ocultas: PantallaMenu[];
+    /** v11 — El interruptor de la IA en el menú. */
+    interruptorIa: boolean;
   };
   /** Cambios 23/11 — Los bloques del Inicio; null = el de siempre. */
   inicio: { bloques: BloqueInicio[] | null };
+  /** v11 — Pestañas de la Bandeja (null = Abiertos y Cerrados) y etiquetas en cada chat. */
+  bandeja: { pestanas: PestanaBandeja[] | null; etiquetas: boolean; deTodos: boolean };
 };
 
 export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
@@ -74,6 +80,7 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
   abiertosLista: [...ESTADOS_ABIERTOS_LISTA],
   cierres: ESTADOS_OPORTUNIDAD.map((e) => e.value).filter((e) => !ESTADOS_ABIERTOS.includes(e)),
   motivos: [...MOTIVOS_CIERRE],
+  cierresConMotivo: null,
   etiquetaCerrar: "Cerrar",
   motivoObligatorio: true,
   ganadaEnElCierre: false,
@@ -81,14 +88,15 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
   fichaEnElChat: true,
   inmobiliario: true,
   cierrePorSinRespuesta: true,
-  menu: { trabajo: null, nombres: {}, ocultas: [] },
+  menu: { trabajo: null, nombres: {}, ocultas: [], interruptorIa: false },
   inicio: { bloques: null },
+  bandeja: { pestanas: null, etiquetas: false, deTodos: false },
 };
 
 /** Arma el vocabulario a partir del archivo del cliente. Sin archivo, el de siempre. */
 export function vocabularioDe(
   config:
-    | (Pick<ConfigCliente, "oportunidad" | "inmobiliario"> & Partial<Pick<ConfigCliente, "menu" | "inicio" | "chat">>)
+    | (Pick<ConfigCliente, "oportunidad" | "inmobiliario"> & Partial<Pick<ConfigCliente, "menu" | "inicio" | "chat" | "bandeja">>)
     | null
     | undefined
 ): Vocabulario {
@@ -97,11 +105,17 @@ export function vocabularioDe(
     trabajo: config?.menu?.trabajo ? [...new Set(config.menu.trabajo)] : null,
     nombres: { ...(config?.menu?.nombres ?? {}) },
     ocultas: [...new Set(config?.menu?.ocultar ?? [])] as PantallaMenu[],
+    interruptorIa: config?.menu?.interruptorIa ?? false,
   };
   const inicio = { bloques: config?.inicio?.bloques ? [...new Set(config.inicio.bloques)] : null };
+  const bandeja = {
+    pestanas: config?.bandeja?.pestanas ? [...new Set(config.bandeja.pestanas)] : null,
+    etiquetas: config?.bandeja?.etiquetas ?? false,
+    deTodos: config?.bandeja?.deTodos ?? false,
+  };
   const o = config?.oportunidad;
   const fichaEnElChat = config?.chat?.ficha ?? true;
-  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat };
+  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, bandeja };
   const estados = o.estados.map((e) => ({ value: e.estado, label: e.nombre }));
   const visibles = new Set(estados.map((e) => e.value));
   const ganadaEnElCierre = Boolean(o.pasoDeCierre);
@@ -117,6 +131,7 @@ export function vocabularioDe(
     // Con paso de cierre, la ganada va primera entre los cierres.
     cierres: ganadaEnElCierre ? [...cierres.filter((e) => e === "compro"), ...cierres.filter((e) => e !== "compro")] : cierres,
     motivos: o.motivosCierre ?? [...MOTIVOS_CIERRE],
+    cierresConMotivo: o.cierresConMotivo ? [...new Set(o.cierresConMotivo)] : null,
     etiquetaCerrar: o.pasoDeCierre ?? "Cerrar",
     motivoObligatorio: !ganadaEnElCierre,
     ganadaEnElCierre,
@@ -126,7 +141,13 @@ export function vocabularioDe(
     cierrePorSinRespuesta: o.cierrePorSinRespuesta,
     menu,
     inicio,
+    bandeja,
   };
+}
+
+/** v11 — ¿Cerrar en este estado pide el motivo? */
+export function pideMotivo(v: Vocabulario, estado: EstadoOportunidad): boolean {
+  return !v.cierresConMotivo || v.cierresConMotivo.includes(estado);
 }
 
 /** ¿Esta pantalla está apagada en esta instancia? */
@@ -140,6 +161,7 @@ export function nombrePantalla(v: Vocabulario, p: PantallaMenu, porDefecto: stri
 }
 
 const RUTA: Record<PantallaMenu, string> = {
+  hoy: "/hoy",
   inicio: "/inicio",
   inbox: "/inbox",
   pipeline: "/pipeline",
@@ -199,8 +221,17 @@ export function problemaDeVocabulario(
   ) {
     return `«${pedido.motivoCierre}» no es un motivo de cierre de este CRM`;
   }
+  // v11 — Con la lista de cierres con motivo, esos lo exigen.
+  if (
+    v.cierresConMotivo?.includes(pedido.estado as EstadoOportunidad) &&
+    pedido.estado !== actual?.estado &&
+    !pedido.motivoCierre?.trim()
+  ) {
+    return `Para cerrarla como ${nombreEstado(v, pedido.estado as EstadoOportunidad)}, elegí el motivo`;
+  }
   // v5 — Cerrar como perdida o no calificada pide el motivo.
   if (
+    !v.cierresConMotivo &&
     v.motivoObligatorio &&
     (pedido.estado === "perdido" || pedido.estado === "no_calificado") &&
     pedido.estado !== actual?.estado &&

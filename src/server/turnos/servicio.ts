@@ -11,6 +11,7 @@ import {
   celdasLibres,
   daElTipo,
   duracionCon,
+  honorarioCon,
   horizonte,
   iniciosDelDia,
   iniciosLibres,
@@ -74,6 +75,10 @@ export const ajustesSchema = z.object({
   politicaCancelacion: textoOpcional(500),
   /** v11 — Los turnos del agente quedan en Preagenda hasta que alguien los confirma. */
   agenteEnPreagenda: z.boolean().default(false),
+  /** v11 — Turnos solo hasta el fin del mes siguiente. */
+  hastaMesSiguiente: z.boolean().default(false),
+  /** v11 — Nombre de la plantilla aprobada para confirmar los turnos de mañana. */
+  plantillaConfirmacion: z.string().trim().max(512).nullable().default(null),
 });
 export type AjustesTurnos = z.infer<typeof ajustesSchema>;
 
@@ -102,6 +107,8 @@ const tipoSchema = z.object({
   profesionales: z.array(z.string().trim().min(1).max(80)).max(50).default([]),
   /** v11 — Duración con un profesional en particular, por NOMBRE del profesional. */
   duraciones: z.record(z.string().trim().min(1).max(80), z.number().int().min(5).max(8 * 60)).optional(),
+  /** v11 — El valor con un profesional en particular (centavos), por NOMBRE del profesional. */
+  honorarios: z.record(z.string().trim().min(1).max(80), z.number().int().min(0).max(1_000_000_000)).optional(),
 });
 
 export const configuracionSchema = z.object({
@@ -122,6 +129,8 @@ const AJUSTES_POR_DEFECTO: AjustesTurnos = {
   edades: null,
   politicaCancelacion: null,
   agenteEnPreagenda: false,
+  hastaMesSiguiente: false,
+  plantillaConfirmacion: null,
 };
 
 export type Profesional = {
@@ -152,6 +161,8 @@ export type Tipo = {
   profesionales: string[];
   /** v11 — `{profesionalId: minutos}`. */
   duraciones: Record<string, number>;
+  /** v11 — `{profesionalId: centavos}`. */
+  honorarios: Record<string, number>;
   orden: number;
 };
 
@@ -173,6 +184,8 @@ export async function leerAjustes(organizationId: string): Promise<AjustesTurnos
     edades: f.edades,
     politicaCancelacion: f.politicaCancelacion,
     agenteEnPreagenda: f.agenteEnPreagenda,
+    hastaMesSiguiente: f.hastaMesSiguiente,
+    plantillaConfirmacion: f.plantillaConfirmacion,
   };
 }
 
@@ -208,6 +221,7 @@ export async function leerTipos(organizationId: string): Promise<Tipo[]> {
     porDefecto: f.porDefecto,
     profesionales: Array.isArray(f.profesionales) ? f.profesionales : [],
     duraciones: duracionesValidas(f.duraciones),
+    honorarios: duracionesValidas(f.honorarios),
     orden: f.orden,
   }));
 }
@@ -262,7 +276,10 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
   }
   const nombresNuevos = new Set(c.profesionales.map((p) => p.nombre));
   for (const t of c.tipos) {
-    const falta = t.profesionales.find((n) => !nombresNuevos.has(n)) ?? Object.keys(t.duraciones ?? {}).find((n) => !nombresNuevos.has(n));
+    const falta =
+      t.profesionales.find((n) => !nombresNuevos.has(n)) ??
+      Object.keys(t.duraciones ?? {}).find((n) => !nombresNuevos.has(n)) ??
+      Object.keys(t.honorarios ?? {}).find((n) => !nombresNuevos.has(n));
     if (falta) throw new TurnoError(422, "tipo_profesional", `${t.nombre}: «${falta}» no es un profesional de la lista`);
   }
 
@@ -360,6 +377,15 @@ export async function guardarConfiguracion(organizationId: string, c: Configurac
                   .map(([n, min]) => [idDeNombre.get(n), min] as const)
                   .filter((e): e is readonly [string, number] => Boolean(e[0]) && e[1] !== t.duracionMinutos)
               ),
+        // Sin el campo, quedan los que tenía.
+        honorarios:
+          t.honorarios === undefined
+            ? ((t.id ? tiposPorId.get(t.id)?.honorarios : undefined) ?? {})
+            : Object.fromEntries(
+                Object.entries(t.honorarios)
+                  .map(([n, c]) => [idDeNombre.get(n), c] as const)
+                  .filter((e): e is readonly [string, number] => Boolean(e[0]) && e[1] > 0)
+              ),
         orden,
         updatedAt: new Date(),
       };
@@ -416,6 +442,11 @@ export async function configuracionParaPantalla(organizationId: string) {
       duraciones: Object.fromEntries(
         Object.entries(t.duraciones)
           .map(([id, min]) => [nombre.get(id), min] as const)
+          .filter((e): e is readonly [string, number] => Boolean(e[0]))
+      ),
+      honorarios: Object.fromEntries(
+        Object.entries(t.honorarios)
+          .map(([id, c]) => [nombre.get(id), c] as const)
           .filter((e): e is readonly [string, number] => Boolean(e[0]))
       ),
     })),
@@ -591,7 +622,8 @@ export async function huecosLibres(
   const { hoy, hasta } = horizonte(
     input.ahora,
     ajustes.zonaHoraria,
-    input.equipo ? Math.max(ajustes.anticipacionDias, input.equipo.horizonteDias) : ajustes.anticipacionDias
+    input.equipo ? Math.max(ajustes.anticipacionDias, input.equipo.horizonteDias) : ajustes.anticipacionDias,
+    ajustes.hastaMesSiguiente
   );
   const desdeFecha = input.desdeFecha < hoy ? hoy : input.desdeFecha;
   const hastaFecha = input.hastaFecha > hasta ? hasta : input.hastaFecha;
@@ -708,7 +740,7 @@ export async function tomarTurno(
       const pisa = ocupados.some((o) => inicio < new Date(o.hasta) && new Date(o.desde) < fin);
       if (pisa) throw new TurnoError(409, "sin_lugar", `${profesional.nombre} ya tiene algo en ese horario`);
     } else {
-      const { hasta } = horizonte(ahora, zona, config.ajustes.anticipacionDias);
+      const { hasta } = horizonte(ahora, zona, config.ajustes.anticipacionDias, config.ajustes.hastaMesSiguiente);
       const libres =
         fecha > hasta
           ? []
@@ -901,6 +933,7 @@ function minutosDentro(desde: Date, hasta: Date, dia: { desde: Date; hasta: Date
 type TurnoCrudo = {
   t: typeof schema.turno.$inferSelect;
   estado: string;
+  motivo: string | null;
   origen: string | null;
   contactoNombre: string;
   telefono: string | null;
@@ -911,6 +944,7 @@ async function turnosEntre(organizationId: string, desde: Date, hasta: Date): Pr
     .select({
       t: schema.turno,
       estado: schema.oportunidad.estado,
+      motivo: schema.oportunidad.motivoCierre,
       origen: schema.oportunidad.origen,
       contactoNombre: schema.contact.name,
       telefono: schema.contact.phone,
@@ -986,6 +1020,8 @@ export type TurnoDelDia = {
   notas: string | null;
   sobreturno: boolean;
   origen: string | null;
+  /** v11 — Cerrado como ausente (no vino): se ve en la agenda, aunque ya no ocupa. */
+  ausente: boolean;
   /** Cuántas veces asistió antes (para saber si es paciente nuevo o de control). */
   visitasAntes: number;
 };
@@ -996,6 +1032,8 @@ function tiposParaPantalla(config: Configuracion) {
     nombre: t.nombre,
     duracionMinutos: t.duracionMinutos,
     duraciones: t.duraciones,
+    honorarios: t.honorarios,
+    honorarioCentavos: t.honorarioCentavos,
     porDefecto: t.porDefecto,
     profesionales: t.profesionales,
   }));
@@ -1055,6 +1093,7 @@ export async function turnosDelDia(organizationId: string, fecha: string) {
     notas: f.t.notas,
     sobreturno: f.t.sobreturno,
     origen: f.origen,
+    ausente: esAusente(f.estado, f.motivo),
     visitasAntes: visitas.get(f.t.contactId) ?? 0,
   }));
   const diaSemana = (["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const)[new Date(`${fecha}T12:00:00Z`).getUTCDay()]!;
@@ -1148,13 +1187,14 @@ export async function turnosDeLaSemana(organizationId: string, fecha: string) {
           id: p.id,
           atencion: atencionDelDia(celdas, p.horario[diaSemana] ?? [], grilla, zona),
           turnos: delDia
-            .filter((f) => f.t.profesionalId === p.id && f.estado !== "perdido")
+            .filter((f) => f.t.profesionalId === p.id && (f.estado !== "perdido" || esAusente(f.estado, f.motivo)))
             .map((f) => ({
               id: f.t.id,
               nombre: f.t.nombre,
               desde: minutoEnZona(f.t.inicio, zona),
               minutos: f.t.duracionMinutos,
               estado: f.estado,
+              ausente: esAusente(f.estado, f.motivo),
               sobreturno: f.t.sobreturno,
             })),
           bloqueos: bloqueos
@@ -1304,10 +1344,22 @@ export type AccionTurno = (typeof ACCIONES_TURNO)[number];
 const DESTINO: Record<AccionTurno, EstadoOportunidad> = {
   confirmar: "reservo",
   asistio: "compro",
-  ausente: "no_calificado",
+  ausente: "perdido",
   cancelar: "perdido",
   deshacer: "reservo",
 };
+
+/**
+ * v11 — Un ausente se cierra como perdido con este motivo: la agenda lo sigue
+ * mostrando (distinto de un cancelado, que libera el horario y desaparece) y
+ * Resultados lo cuenta como ausentismo.
+ */
+export const MOTIVO_AUSENTE = "No asistió al turno";
+export const MOTIVO_CANCELADO = "Canceló el turno";
+
+/** ¿Es un ausente? El de siempre (`no_calificado`) o el perdido con su motivo. */
+export const esAusente = (estado: string, motivo: string | null) =>
+  estado === "no_calificado" || (estado === "perdido" && motivo === MOTIVO_AUSENTE);
 
 /**
  * v11 — Confirmar, Asistió, Ausente, Cancelar y Deshacer desde la agenda. El
@@ -1316,14 +1368,14 @@ const DESTINO: Record<AccionTurno, EstadoOportunidad> = {
  */
 export async function cambiarEstadoTurno(organizationId: string, turnoId: string, accion: AccionTurno, actor: Actor) {
   const [t] = await getDb()
-    .select({ turno: schema.turno, estado: schema.oportunidad.estado })
+    .select({ turno: schema.turno, estado: schema.oportunidad.estado, motivo: schema.oportunidad.motivoCierre })
     .from(schema.turno)
     .innerJoin(schema.oportunidad, eq(schema.oportunidad.id, schema.turno.oportunidadId))
     .where(scoped(schema.turno.organizationId, organizationId, eq(schema.turno.id, turnoId)))
     .limit(1);
   if (!t) throw new TurnoError(404, "not_found", "Ese turno no existe");
   if (accion === "confirmar" && t.estado !== "visito") throw new TurnoError(409, "estado", "Ese turno no está en Preagenda");
-  if (accion === "deshacer" && !["compro", "no_calificado", "perdido"].includes(t.estado)) {
+  if (accion === "deshacer" && !(t.estado === "compro" || esAusente(t.estado, t.motivo))) {
     throw new TurnoError(409, "estado", "No hay nada que deshacer");
   }
   const vuelveAOcupar = !ocupa(t.estado) && ocupa(DESTINO[accion]) && !t.turno.sobreturno;
@@ -1337,7 +1389,21 @@ export async function cambiarEstadoTurno(organizationId: string, turnoId: string
       throw new TurnoError(409, "sin_lugar", "Ese horario ya se dio a otro paciente: reprogramalo o dalo como sobreturno");
     }
   }
-  const fila = await cambiarEstadoOportunidad({ organizationId, oportunidadId: t.turno.oportunidadId, destino: DESTINO[accion], actor });
+  // v11 — Asistió: queda el importe con el valor de ese día (si el tipo sigue existiendo).
+  if (accion === "asistio" || accion === "deshacer") {
+    let importe: number | null = null;
+    if (accion === "asistio" && t.turno.tipoId) {
+      const [tipo] = await getDb()
+        .select({ honorarioCentavos: schema.turnoTipo.honorarioCentavos, honorarios: schema.turnoTipo.honorarios })
+        .from(schema.turnoTipo)
+        .where(scoped(schema.turnoTipo.organizationId, organizationId, eq(schema.turnoTipo.id, t.turno.tipoId)))
+        .limit(1);
+      importe = tipo ? honorarioCon(tipo, t.turno.profesionalId) : null;
+    }
+    await getDb().update(schema.turno).set({ importeCentavos: importe }).where(eq(schema.turno.id, t.turno.id));
+  }
+    const motivoCierre = accion === "ausente" ? MOTIVO_AUSENTE : accion === "cancelar" ? MOTIVO_CANCELADO : undefined;
+  const fila = await cambiarEstadoOportunidad({ organizationId, oportunidadId: t.turno.oportunidadId, destino: DESTINO[accion], actor, motivoCierre });
   return { estado: fila?.estado ?? DESTINO[accion], contactId: t.turno.contactId };
 }
 

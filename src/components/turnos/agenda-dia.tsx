@@ -1,13 +1,15 @@
 "use client";
 
 import { useRef, useState } from "react";
+import { cn } from "@/lib/utils";
 import { useVocabulario } from "@/components/vocabulario";
 import { nombreEstado } from "@/lib/vocabulario";
 import {
   aHora,
   colorDe,
   estiloDeTurno,
-  SE_VE,
+  estadoVisual,
+  seVe,
   type BloqueoDia,
   type Dia,
   type ProfesionalDia,
@@ -18,14 +20,17 @@ import {
 /**
  * v11 — La vista Día: una columna por profesional con su horario, los huecos
  * libres, los bloqueos y los turnos en su lugar. Como en Google Calendar: un
- * clic en un turno lo abre, un clic en un hueco da un turno ahí, y clic y
- * arrastre (sobre un hueco o sobre turnos dados) elige un rango para dar un
- * turno, un sobreturno o bloquear.
+ * clic en un turno lo abre, un clic en un hueco da un turno ahí, arrastrar un
+ * turno lo mueve (con confirmación) y arrastrar desde un hueco o desde la
+ * franja libre a la derecha de cada columna elige un rango para dar un turno,
+ * un sobreturno o bloquear, aunque pise turnos dados.
  */
 
 /** Píxeles por minuto: 30 px cada 15 minutos. */
 const PX = 2;
 const ARRASTRE_MINIMO = 6;
+/** La franja de la derecha que los turnos no tapan: de ahí sale un rango aunque haya turnos. */
+const MARGEN = 26;
 
 export type PedidoNuevo = {
   profesionalId: string;
@@ -45,6 +50,8 @@ type Arrastre = {
   desde: number;
   actual: number;
   moviendo: boolean;
+  /** Arrastrar un turno lo mueve; arrastrar desde otro lado elige un rango. */
+  modo: "rango" | "mover";
   objetivo: { tipo: "turno"; id: string } | { tipo: "bloqueo"; id: string } | { tipo: "celda"; inicio: string } | null;
 };
 
@@ -97,6 +104,7 @@ export function AgendaDia({
   onTurno,
   onBloqueo,
   onNuevo,
+  onMover,
 }: {
   dia: Dia;
   visibles: ProfesionalDia[];
@@ -104,6 +112,8 @@ export function AgendaDia({
   onTurno: (t: TurnoDia) => void;
   onBloqueo: (b: BloqueoDia) => void;
   onNuevo: (p: PedidoNuevo) => void;
+  /** v11 — Soltar un turno arrastrado en otro horario del mismo doctor. */
+  onMover?: (t: TurnoDia, desde: number) => void;
 }) {
   const voc = useVocabulario();
   const v = dia.ventana;
@@ -114,6 +124,7 @@ export function AgendaDia({
     desde: number;
     hasta: number;
   } | null>(null);
+  const [moviendo, setMoviendo] = useState<{ id: string; desde: number } | null>(null);
   const tipoPorId = new Map<string, Tipo>(dia.tipos.map((t) => [t.id, t]));
 
   const minutoDe = (el: HTMLElement, clientY: number) => {
@@ -133,12 +144,16 @@ export function AgendaDia({
           ? { tipo: "celda", inicio: el.dataset.celda }
           : null;
     const desde = minutoDe(e.currentTarget, e.clientY);
+    const turno = objetivo?.tipo === "turno" ? p.turnos.find((t) => t.id === objetivo.id) : undefined;
+    // Solo se mueve lo que sigue abierto (Preagenda o Confirmado).
+    const movible = Boolean(onMover && turno && !turno.ausente && (turno.estado === "visito" || turno.estado === "reservo"));
     arrastre.current = {
       profesionalId: p.id,
       y0: e.clientY,
       desde,
       actual: desde,
       moviendo: false,
+      modo: movible ? "mover" : "rango",
       objetivo,
     };
     e.currentTarget.setPointerCapture(e.pointerId);
@@ -150,6 +165,11 @@ export function AgendaDia({
     if (!a.moviendo && Math.abs(e.clientY - a.y0) < ARRASTRE_MINIMO) return;
     a.moviendo = true;
     a.actual = minutoDe(e.currentTarget, e.clientY);
+    if (a.modo === "mover" && a.objetivo?.tipo === "turno") {
+      const t = visibles.find((x) => x.id === a.profesionalId)?.turnos.find((x) => x.id === (a.objetivo as { id: string }).id);
+      if (t) setMoviendo({ id: t.id, desde: destinoDe(t, a) });
+      return;
+    }
     setSeleccion({
       profesionalId: a.profesionalId,
       desde: Math.min(a.desde, a.actual),
@@ -157,15 +177,31 @@ export function AgendaDia({
     });
   }
 
+  /** Adónde cae un turno arrastrado: corrido lo mismo que el puntero, dentro de la ventana. */
+  function destinoDe(t: TurnoDia, a: Arrastre): number {
+    const nuevo = t.desde + (a.actual - a.desde);
+    return Math.min(Math.max(nuevo, v.desde), v.hasta - t.duracionMinutos);
+  }
+
   function soltar(p: ProfesionalDia) {
     const a = arrastre.current;
     arrastre.current = null;
     setSeleccion(null);
+    setMoviendo(null);
     if (!a) return;
+    if (a.moviendo && a.modo === "mover" && a.objetivo?.tipo === "turno") {
+      const id = a.objetivo.id;
+      const t = p.turnos.find((x) => x.id === id);
+      if (t && onMover) {
+        const desde = destinoDe(t, a);
+        if (desde !== t.desde) onMover(t, desde);
+      }
+      return;
+    }
     if (a.moviendo) {
       const desde = Math.min(a.desde, a.actual);
       const hasta = Math.max(a.desde, a.actual) + 15;
-      const pisa = p.turnos.some((t) => SE_VE.has(t.estado) && t.desde < hasta && desde < t.desde + t.duracionMinutos);
+      const pisa = p.turnos.some((t) => seVe(t) && !t.ausente && t.desde < hasta && desde < t.desde + t.duracionMinutos);
       onNuevo({ profesionalId: p.id, desde, hasta, tipos: [], pisa });
       return;
     }
@@ -239,7 +275,7 @@ export function AgendaDia({
 
         {visibles.map((p) => {
           const color = colorDe(p.orden);
-          const turnos = p.turnos.filter((t) => SE_VE.has(t.estado));
+          const turnos = p.turnos.filter(seVe);
           const lugar = carriles(turnos);
           return (
             <div
@@ -254,6 +290,7 @@ export function AgendaDia({
               onPointerCancel={() => {
                 arrastre.current = null;
                 setSeleccion(null);
+                setMoviendo(null);
               }}
             >
               {fueraDeHorario(p.atencion, v).map((f) => (
@@ -324,27 +361,33 @@ export function AgendaDia({
               {turnos.map((t) => {
                 const l = lugar.get(t.id) ?? { carril: 0, de: 1 };
                 const ancho = 100 / l.de;
+                const enMovimiento = moviendo?.id === t.id;
                 return (
                   <button
                     key={t.id}
                     type="button"
                     data-turno={t.id}
                     onClick={(e) => e.detail === 0 && onTurno(t)}
-                    className="absolute z-[2] flex flex-col items-start gap-px overflow-hidden rounded-lg px-2 py-1 text-left"
+                    className={cn(
+                      "absolute z-[2] flex flex-col items-start gap-px overflow-hidden rounded-lg px-2 py-1 text-left",
+                      (t.estado === "visito" || t.estado === "reservo") && !t.ausente && onMover && "cursor-grab",
+                      enMovimiento && "z-[4] cursor-grabbing opacity-90 shadow-lg"
+                    )}
                     style={{
-                      ...estiloDeTurno(t.estado, color),
-                      top: (t.desde - v.desde) * PX + 2,
+                      ...estiloDeTurno(estadoVisual(t), color),
+                      top: ((enMovimiento ? moviendo.desde : t.desde) - v.desde) * PX + 2,
                       height: Math.max(t.duracionMinutos * PX - 4, 22),
-                      left: `calc(${l.carril * ancho}% + 4px)`,
-                      width: `calc(${ancho}% - 8px)`,
+                      // Los turnos dejan libre la franja de la derecha (MARGEN) para arrastrar un rango encima.
+                      left: `calc((100% - ${MARGEN}px) * ${(l.carril * ancho) / 100} + 4px)`,
+                      width: `calc((100% - ${MARGEN}px) * ${ancho / 100} - 6px)`,
                       boxShadow: elegido === t.id ? "0 0 0 3px var(--warning)" : undefined,
                     }}
                   >
                     <span className="flex w-full justify-between gap-1.5">
                       <strong className="truncate text-[13.5px]">
-                        {aHora(t.desde)} {t.nombre}
+                        {aHora(enMovimiento ? moviendo.desde : t.desde)} {t.nombre}
                       </strong>
-                      {l.de === 1 && <span className="whitespace-nowrap text-[11.5px] font-bold">{nombreEstado(voc, t.estado)}</span>}
+                      {l.de === 1 && <span className="whitespace-nowrap text-[11.5px] font-bold">{t.ausente ? "Ausente" : nombreEstado(voc, t.estado)}</span>}
                     </span>
                     <span className="truncate text-[12.5px] opacity-85">
                       {t.tipoNombre}
