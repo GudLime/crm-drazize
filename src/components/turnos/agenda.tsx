@@ -67,7 +67,7 @@ export function Agenda() {
   const [origenes, setOrigenes] = useState<string[]>([]);
   const [doctor, setDoctor] = useState<string>("todos");
   const [turno, setTurno] = useState<TurnoDia | null>(null);
-  const [mover, setMover] = useState<{ turno: TurnoDia; desde: number } | null>(null);
+  const [mover, setMover] = useState<{ turno: TurnoDia; desde: number; profesionalId: string } | null>(null);
   const [bloqueo, setBloqueo] = useState<BloqueoDia | null>(null);
   const [borrador, setBorrador] = useState<(Borrador & { soloBloqueo?: boolean }) | null>(null);
   const [proximo, setProximo] = useState(false);
@@ -371,7 +371,7 @@ export function Agenda() {
           onTurno={setTurno}
           onBloqueo={setBloqueo}
           onNuevo={nuevoDesdeGrilla}
-          onMover={(t, desde) => setMover({ turno: t, desde })}
+          onMover={(t, desde, profesionalId) => setMover({ turno: t, desde, profesionalId })}
         />
       ) : vista === "semana" ? (
         semana ? (
@@ -422,7 +422,15 @@ export function Agenda() {
         <DetalleTurno turno={turno} fecha={d.fecha} zona={zona} profesionales={cortos} onCerrar={() => setTurno(null)} onCambio={cargar} />
       )}
       {mover && (
-        <ConfirmarMover turno={mover.turno} desde={mover.desde} fecha={d.fecha} zona={zona} onCerrar={() => setMover(null)} onCambio={cargar} />
+        <ConfirmarMover
+          turno={mover.turno}
+          desde={mover.desde}
+          profesional={profesionales.find((p) => p.id === mover.profesionalId && p.id !== mover.turno.profesionalId) ?? null}
+          fecha={d.fecha}
+          zona={zona}
+          onCerrar={() => setMover(null)}
+          onCambio={cargar}
+        />
       )}
       {bloqueo && <DetalleBloqueo bloqueo={bloqueo} zona={zona} onCerrar={() => setBloqueo(null)} onCambio={cargar} />}
       {borrador && (

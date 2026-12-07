@@ -112,8 +112,8 @@ export function AgendaDia({
   onTurno: (t: TurnoDia) => void;
   onBloqueo: (b: BloqueoDia) => void;
   onNuevo: (p: PedidoNuevo) => void;
-  /** v11 — Soltar un turno arrastrado en otro horario del mismo doctor. */
-  onMover?: (t: TurnoDia, desde: number) => void;
+  /** v11 — Soltar un turno arrastrado en otro horario (o en la columna de otro doctor). */
+  onMover?: (t: TurnoDia, desde: number, profesionalId: string) => void;
 }) {
   const voc = useVocabulario();
   const v = dia.ventana;
@@ -183,7 +183,7 @@ export function AgendaDia({
     return Math.min(Math.max(nuevo, v.desde), v.hasta - t.duracionMinutos);
   }
 
-  function soltar(p: ProfesionalDia) {
+  function soltar(p: ProfesionalDia, e?: React.PointerEvent<HTMLDivElement>) {
     const a = arrastre.current;
     arrastre.current = null;
     setSeleccion(null);
@@ -194,7 +194,15 @@ export function AgendaDia({
       const t = p.turnos.find((x) => x.id === id);
       if (t && onMover) {
         const desde = destinoDe(t, a);
-        if (desde !== t.desde) onMover(t, desde);
+        // La columna donde se soltó: puede ser la de otro doctor.
+        const destino = e
+          ? document
+              .elementsFromPoint(e.clientX, e.clientY)
+              .map((el) => (el as HTMLElement).dataset?.profesional)
+              .find(Boolean)
+          : undefined;
+        const profesionalId = destino ?? p.id;
+        if (desde !== t.desde || profesionalId !== p.id) onMover(t, desde, profesionalId);
       }
       return;
     }
@@ -281,12 +289,13 @@ export function AgendaDia({
             <div
               key={p.id}
               role="grid"
+              data-profesional={p.id}
               aria-label={`Agenda de ${p.nombre}`}
               className="relative cursor-pointer select-none border-l"
               style={{ height: alto, touchAction: "pan-y", ...lineas }}
               onPointerDown={(e) => bajar(e, p)}
               onPointerMove={mover}
-              onPointerUp={() => soltar(p)}
+              onPointerUp={(e) => soltar(p, e)}
               onPointerCancel={() => {
                 arrastre.current = null;
                 setSeleccion(null);

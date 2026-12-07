@@ -106,6 +106,7 @@ export function PacienteEnPagina({ contactId, tarjeta = "rounded-xl border bg-ca
       <section className={`${tarjeta} p-4`}>
         <p className="kicker mb-2">Historial de turnos</p>
         <ListaDeTurnos turnos={h.turnos} />
+        <p className="mt-3 text-[12px] text-text-3">Esto no es una historia clínica: acá van los turnos, no los datos de salud.</p>
       </section>
     </div>
   );

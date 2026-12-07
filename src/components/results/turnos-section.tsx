@@ -40,7 +40,7 @@ export function TurnosSection({ data, loading, error }: { data: TurnosResultados
     <Section title="El consultorio" hint="Del período elegido, comparado con el anterior." loading={loading} error={error} hasData={Boolean(d)}>
       {d && (
         <div className="space-y-6">
-          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-6">
             <StatCard label="Consultas nuevas" value={String(d.consultas.current)} compare={d.consultas} />
             <StatCard label="Turnos dados" value={String(d.turnosDados.current)} compare={d.turnosDados} />
             <StatCard label="Vinieron" value={String(d.vinieron.current)} compare={d.vinieron} hint={d.pasados ? `de ${d.pasados} turnos ya pasados` : undefined} />
@@ -50,6 +50,11 @@ export function TurnosSection({ data, loading, error }: { data: TurnosResultados
               hint={d.ausentes === 1 ? "1 no vino" : `${d.ausentes} no vinieron`}
             />
             <StatCard label="Cobrado" value={plata(d.cobradoCentavos.current)} compare={d.cobradoCentavos} hint="con el valor de cada consulta" />
+            <StatCard
+              label="Primera respuesta"
+              value={d.primeraRespuestaMin === null ? "—" : d.primeraRespuestaMin < 60 ? `${d.primeraRespuestaMin} min` : `${Math.round(d.primeraRespuestaMin / 60)} h`}
+              hint="mediana, IA y recepción"
+            />
           </div>
 
           <div className="grid gap-6 lg:grid-cols-2">
