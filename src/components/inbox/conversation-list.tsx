@@ -327,7 +327,8 @@ export function ConversationList({
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
           <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
-          {responsable && (
+          {/* v11 — Un consultorio no reparte chats (`bandeja.deTodos`): siempre los de todos, sin el menú. */}
+          {responsable && !voc.bandeja.deTodos && (
             <Select
               aria-label="De quién son los chats"
               value={responsable.valor}

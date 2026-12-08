@@ -126,6 +126,35 @@ export function OportunidadPanel({
     void cargar();
   }
 
+  /** v11 — Sin uno en curso: tocar una etapa del caminito lo abre ahí. */
+  async function abrirEn(estado: EstadoOportunidad) {
+    setGuardando(true);
+    setError(null);
+    const res = await fetch(`/api/contacts/${contactId}/oportunidad`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: "{}",
+    }).catch(() => null);
+    let data = (await res?.json().catch(() => null)) as (EstadoComercialDto & { error?: { message?: string } }) | null;
+    if (res?.ok && data?.abierta && data.abierta.estado !== estado) {
+      const r2 = await fetch(`/api/contacts/${contactId}/oportunidad`, {
+        method: "PATCH",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ oportunidadId: data.abierta.id, estado }),
+      }).catch(() => null);
+      const d2 = (await r2?.json().catch(() => null)) as (EstadoComercialDto & { error?: { message?: string } }) | null;
+      if (!r2?.ok) setError(d2?.error?.message ?? "Se abrió, pero no se pudo mover de etapa");
+      else data = d2;
+    }
+    setGuardando(false);
+    if (!res?.ok) {
+      setError(data?.error?.message ?? "No se pudo abrir");
+      return;
+    }
+    if (data && "tiposContacto" in data) setDatos(data);
+    else void cargar();
+  }
+
   function cambiarOportunidad(cambios: {
     estado?: EstadoOportunidad;
     motivoCierre?: string | null;
@@ -238,7 +267,33 @@ export function OportunidadPanel({
               )}
             </div>
 
-            {!abierta ? (
+            {!abierta && !voc.inmobiliario && enChat ? (
+              <>
+                <ol aria-label={`Etapas de ${enFrase(voc.singular)}`}>
+                  {voc.camino.map((estado, i) => (
+                    <li key={estado} className="relative flex gap-3 pb-3 last:pb-0">
+                      {i < voc.camino.length - 1 && <span className="absolute left-[7px] top-4 h-full w-px bg-border-strong" />}
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={() => void abrirEn(estado)}
+                        aria-label={`Abrir en ${nombreEstado(voc, estado)}`}
+                        className="relative z-10 mt-0.5 h-[15px] w-[15px] shrink-0 rounded-full border border-border-strong bg-background hover:border-brand"
+                      />
+                      <button
+                        type="button"
+                        disabled={guardando}
+                        onClick={() => void abrirEn(estado)}
+                        className="text-left text-[13px] text-text-2 hover:text-foreground"
+                      >
+                        {nombreEstado(voc, estado)}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <p className="mt-2 text-[11.5px] text-text-3">No tiene {enFrase(voc.plural)} en curso. Tocá la etapa en la que está y se abre ahí.</p>
+              </>
+            ) : !abierta ? (
               <div className="rounded-md border bg-subtle p-3">
                 <p className="text-[12px] text-text-2">No tiene {enFrase(voc.plural)} en curso.</p>
                 {voc.inmobiliario && (
@@ -343,7 +398,7 @@ export function OportunidadPanel({
                   href={`/oportunidades/${abierta.id}`}
                   className="mt-2 inline-block text-[12px] font-medium text-brand-ink hover:underline"
                 >
-                  Ver la {singular} completa →
+                  Ver el detalle →
                 </a>
 
                 {(!voc.ganadaEnElCierre || cerrando) && (
@@ -414,9 +469,11 @@ export function OportunidadPanel({
             {interesCompleto}
           </SeccionPlegable>
         )}
+        {/* v11 — El caminito se ve sin abrir nada. */}
         <SeccionPlegable
           titulo={voc.singular}
-          resumen={abierta ? nombreEstado(voc, abierta.estado) : `Sin ${singular} abierta`}
+          abiertaAlInicio
+          resumen={abierta ? nombreEstado(voc, abierta.estado) : `Sin ${enFrase(voc.plural)} en curso`}
         >
           {!abierta && aviso && <p className="mb-2 text-[11px] text-text-3">{aviso}</p>}
           {etapa}
