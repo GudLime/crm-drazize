@@ -7,6 +7,8 @@ import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import {
   canalDeLaWeb,
   conversionesConfiguradas,
+  elegirLead,
+  motivoDelMensaje,
   ETAPAS_GOOGLE,
   identificadorDeClic,
   nombreDelMensaje,
@@ -35,7 +37,7 @@ import { vocabulario } from "@/server/vocabulario";
 
 const DIA = 86_400_000;
 /** Cuánto puede tardar la persona en mandar el mensaje que le abrió la web. */
-const VENTANA_NOMBRE_MS = 6 * 3_600_000;
+const VENTANA_NOMBRE_MS = 24 * 3_600_000;
 const ZONA_POR_DEFECTO = "America/Argentina/Buenos_Aires";
 
 type FilaLead = typeof schema.leadWeb.$inferSelect;
@@ -279,6 +281,8 @@ export async function vincularPorMensaje(input: {
   contactId: string;
   conversationId: string;
   texto: string | null;
+  /** El nombre del perfil de WhatsApp, por si el del mensaje no se parece a ninguno. */
+  perfil?: string | null;
   at: Date;
 }): Promise<"codigo" | "nombre" | "web" | null> {
   const { organizationId, contactId, conversationId, texto, at } = input;
@@ -296,27 +300,46 @@ export async function vincularPorMensaje(input: {
     if (lead) return null; // ya estaba atado: el mismo mensaje reenviado o un segundo chat
   }
 
-  const nombre = nombreDelMensaje(texto);
-  if (nombre) {
-    const candidatos = await getDb()
-      .select()
-      .from(schema.leadWeb)
-      .where(
-        scoped(
-          schema.leadWeb.organizationId,
-          organizationId,
-          eq(schema.leadWeb.canal, "whatsapp"),
-          isNull(schema.leadWeb.contactId),
-          gte(schema.leadWeb.createdAt, new Date(at.getTime() - VENTANA_NOMBRE_MS)),
-          lte(schema.leadWeb.createdAt, new Date(at.getTime() + 60_000))
-        )
+  // Sin código (la web ya no lo pone en el mensaje): por el nombre del «Hola,
+  // soy …» o del perfil de WhatsApp, entre los registros de las últimas 24 h.
+  // Si este contacto ya quedó atado a un registro reciente, no busca otro: no
+  // le roba el registro a otra persona con el mismo nombre.
+  const db = getDb();
+  const [yaAtado] = await db
+    .select({ id: schema.leadWeb.id })
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.contactId, contactId),
+        gte(schema.leadWeb.createdAt, new Date(at.getTime() - VENTANA_NOMBRE_MS))
       )
-      .orderBy(desc(schema.leadWeb.createdAt));
-    const lead = candidatos.find((c) => normalizar(`${c.nombre} ${c.apellido}`) === nombre);
-    if (lead) {
-      await vincular(organizationId, lead, { contactId, conversationId }, "nombre", at);
-      return "nombre";
-    }
+    )
+    .limit(1);
+  if (yaAtado) return null;
+  const candidatos = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.canal, "whatsapp"),
+        isNull(schema.leadWeb.contactId),
+        gte(schema.leadWeb.createdAt, new Date(at.getTime() - VENTANA_NOMBRE_MS)),
+        lte(schema.leadWeb.createdAt, new Date(at.getTime() + 5 * 60_000))
+      )
+    );
+  const lead = elegirLead(candidatos, {
+    nombreMensaje: nombreDelMensaje(texto),
+    perfil: input.perfil ?? null,
+    motivo: motivoDelMensaje(texto),
+    at,
+  });
+  if (lead) {
+    await vincular(organizationId, lead, { contactId, conversationId }, "nombre", at);
+    return "nombre";
   }
 
   // Vino de la web pero no hay registro (bloqueador, la web sin conexión...).

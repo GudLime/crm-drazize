@@ -99,6 +99,60 @@ export function nombreDelMensaje(texto: string | null | undefined): string | nul
   return m ? m[1]!.trim() : null;
 }
 
+/** «Motivo: columna lumbar.» → «columna lumbar». */
+export function motivoDelMensaje(texto: string | null | undefined): string | null {
+  const m = normalizar(texto ?? "").match(/\bmotivo ([a-zñ][a-zñ0-9 ]{1,60})$/);
+  return m ? m[1]!.trim() : null;
+}
+
+function palabrasDeNombre(s: string): string[] {
+  return normalizar(s)
+    .split(" ")
+    .filter((p) => p.length > 1);
+}
+
+/**
+ * Qué tan bien se parecen dos nombres: 3 si son iguales (sin tildes ni
+ * mayúsculas), 2 si todas las palabras del más corto están en el otro y son al
+ * menos dos («Juan Pérez» y «Juan Carlos Pérez»), 0 si no.
+ */
+export function parecidoDeNombres(a: string, b: string): number {
+  const pa = palabrasDeNombre(a);
+  const pb = palabrasDeNombre(b);
+  if (!pa.length || !pb.length) return 0;
+  if (pa.join(" ") === pb.join(" ")) return 3;
+  const [corto, largo] = pa.length <= pb.length ? [pa, pb] : [pb, pa];
+  return corto.length >= 2 && corto.every((p) => largo.includes(p)) ? 2 : 0;
+}
+
+export type CandidatoLead = { id: string; nombre: string; apellido: string; motivo: string | null; createdAt: Date };
+
+/**
+ * 073 — Sin código en el mensaje, el registro de la web que le corresponde al
+ * chat: el nombre del «Hola, soy …» (o, si no se parece a ninguno, el nombre
+ * del perfil de WhatsApp), con desempate por el motivo y, al final, por la
+ * hora más cercana al mensaje.
+ */
+export function elegirLead<C extends CandidatoLead>(
+  candidatos: readonly C[],
+  d: { nombreMensaje: string | null; perfil: string | null; motivo: string | null; at: Date }
+): C | null {
+  let mejor: { c: C; puntos: number; distancia: number } | null = null;
+  for (const c of candidatos) {
+    const completo = `${c.nombre} ${c.apellido}`;
+    const porMensaje = d.nombreMensaje ? parecidoDeNombres(completo, d.nombreMensaje) : 0;
+    const porPerfil = d.perfil ? parecidoDeNombres(completo, d.perfil) : 0;
+    let puntos = porMensaje >= 2 ? porMensaje * 10 : porPerfil >= 2 ? porPerfil * 5 : 0;
+    if (!puntos) continue;
+    if (d.motivo && c.motivo && normalizar(c.motivo) === d.motivo) puntos += 1;
+    const distancia = Math.abs(d.at.getTime() - c.createdAt.getTime());
+    if (!mejor || puntos > mejor.puntos || (puntos === mejor.puntos && distancia < mejor.distancia)) {
+      mejor = { c, puntos, distancia };
+    }
+  }
+  return mejor?.c ?? null;
+}
+
 /** Las etapas que se le pasan a Google Ads, en orden del embudo. */
 export const ETAPAS_GOOGLE: readonly EstadoOportunidad[] = ["recibido", "conoce_informacion", "visito", "reservo", "compro"];
 
@@ -149,21 +203,36 @@ function celda(v: string): string {
   return /[",\n\r]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
 }
 
+/** El desfasaje de la zona en ese instante: «-03:00». */
+export function desfasajeDeZona(d: Date, zona: string): string {
+  const nombre =
+    new Intl.DateTimeFormat("en-US", { timeZone: zona, timeZoneName: "longOffset" })
+      .formatToParts(d)
+      .find((p) => p.type === "timeZoneName")?.value ?? "GMT";
+  const m = nombre.match(/GMT([+-])(\d{1,2})(?::?(\d{2}))?/);
+  if (!m) return "+00:00";
+  return `${m[1]}${m[2]!.padStart(2, "0")}:${m[3] ?? "00"}`;
+}
+
+/** «2026-12-09 19:30:00-03:00»: la hora de pared con la zona adentro. */
+export function horaConZona(d: Date, zona: string): string {
+  return `${horaDePared(d, zona)}${desfasajeDeZona(d, zona)}`;
+}
+
 /**
  * El archivo de conversiones desde clics de Google Ads (plantilla «Conversions
- * from clicks»): la zona en la primera fila, la hora de pared en cada una.
+ * from clicks»). La primera fila son los encabezados: la conexión HTTPS nueva
+ * de Google Ads no acepta la fila «Parameters:TimeZone=…», así que la zona va
+ * dentro de cada hora.
  */
 export function csvDeConversiones(filas: readonly FilaConversion[], zona: string): string {
-  const lineas = [
-    `Parameters:TimeZone=${zona}`,
-    "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID",
-  ];
+  const lineas = ["Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID"];
   for (const f of filas) {
     lineas.push(
       [
         celda(f.gclid),
         celda(f.nombre),
-        horaDePared(f.ocurrioAt, zona),
+        horaConZona(f.ocurrioAt, zona),
         f.valorCentavos === null ? "" : (f.valorCentavos / 100).toFixed(2),
         f.valorCentavos === null ? "" : f.moneda,
         celda(f.orderId),

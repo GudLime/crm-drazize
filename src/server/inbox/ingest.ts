@@ -587,6 +587,7 @@ export async function ingestInboundMessage(input: {
         contactId: contact.id,
         conversationId: conversation.id,
         texto: input.text ?? null,
+        perfil: contact.name ?? null,
         at: waTimestamp,
       });
     } catch (err) {

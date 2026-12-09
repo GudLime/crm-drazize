@@ -4,8 +4,12 @@ import {
   conversionesConfiguradas,
   csvDeConversiones,
   horaDePared,
+  desfasajeDeZona,
+  elegirLead,
   identificadorDeClic,
+  motivoDelMensaje,
   origenQueQueda,
+  parecidoDeNombres,
   leadWebEntranteSchema,
   nombreDelMensaje,
   orderIdDe,
@@ -93,10 +97,10 @@ describe("conversiones", () => {
       "America/Argentina/Buenos_Aires"
     );
     const lineas = csv.trim().split("\r\n");
-    expect(lineas[0]).toBe("Parameters:TimeZone=America/Argentina/Buenos_Aires");
-    expect(lineas[1]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID");
-    expect(lineas[2]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00,120000.00,ARS,AZ-R3CA5E-RESERVO");
-    expect(lineas[3]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00,,,AZ-X-RECIBIDO');
+    expect(lineas[0]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID");
+    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000.00,ARS,AZ-R3CA5E-RESERVO");
+    expect(lineas[2]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00-03:00,,,AZ-X-RECIBIDO');
+    expect(csv).not.toContain("Parameters");
   });
 });
 
@@ -110,5 +114,45 @@ describe("choque de orígenes (gana Google Ads)", () => {
     expect(origenQueQueda("Google Ads", "Página Web")).toBe("Google Ads");
     expect(origenQueQueda("Instagram", "Página Web")).toBe("Instagram");
     expect(origenQueQueda("Instagram", null)).toBe("Instagram");
+  });
+});
+
+describe("sin código: el registro por el nombre", () => {
+  const at = new Date("2026-12-09T15:00:00Z");
+  const hace = (min: number) => new Date(at.getTime() - min * 60_000);
+  const cand = (id: string, nombre: string, apellido: string, min: number, motivo: string | null = null) => ({ id, nombre, apellido, motivo, createdAt: hace(min) });
+
+  it("compara sin tildes ni mayúsculas, y acepta un segundo nombre", () => {
+    expect(parecidoDeNombres("José PÉREZ", "jose perez")).toBe(3);
+    expect(parecidoDeNombres("Juan Pérez", "Juan Carlos Pérez")).toBe(2);
+    expect(parecidoDeNombres("Juan", "Juan Pérez")).toBe(0);
+    expect(parecidoDeNombres("Juan Pérez", "Juana Pérez")).toBe(0);
+  });
+
+  it("lee el motivo del final del mensaje", () => {
+    expect(motivoDelMensaje("Quiero consultar por un turno. Motivo: Columna lumbar.")).toBe("columna lumbar");
+    expect(motivoDelMensaje("Quiero consultar por un turno. Motivo: ")).toBeNull();
+  });
+
+  it("con dos registros del mismo nombre, el más cercano en hora", () => {
+    const c = [cand("viejo", "Ana", "Gómez", 20 * 60), cand("nuevo", "ana", "gomez", 3)];
+    expect(elegirLead(c, { nombreMensaje: "ana gomez", perfil: null, motivo: null, at })?.id).toBe("nuevo");
+  });
+
+  it("el motivo desempata antes que la hora", () => {
+    const c = [cand("rodilla", "Ana", "Gómez", 2, "Rodilla"), cand("lumbar", "Ana", "Gómez", 30, "Columna lumbar")];
+    expect(elegirLead(c, { nombreMensaje: "ana gomez", perfil: null, motivo: "columna lumbar", at })?.id).toBe("lumbar");
+  });
+
+  it("si el nombre del mensaje no coincide, prueba con el del perfil; el exacto le gana al parcial", () => {
+    const c = [cand("a", "Lucía", "Fernández", 5), cand("b", "Lucía", "Fernández Ruiz", 1)];
+    expect(elegirLead(c, { nombreMensaje: "lu", perfil: "Lucia Fernandez", motivo: null, at })?.id).toBe("a");
+    expect(elegirLead(c, { nombreMensaje: "lucia fernandez", perfil: null, motivo: null, at })?.id).toBe("a");
+    expect(elegirLead(c, { nombreMensaje: "pedro gomez", perfil: "Pedro", motivo: null, at })).toBeNull();
+  });
+
+  it("el desfasaje de Buenos Aires", () => {
+    expect(desfasajeDeZona(at, "America/Argentina/Buenos_Aires")).toBe("-03:00");
+    expect(desfasajeDeZona(at, "UTC")).toBe("+00:00");
   });
 });

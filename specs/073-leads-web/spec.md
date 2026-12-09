@@ -8,11 +8,17 @@ planilla «LEADS WEB» y su carga de conversiones offline.
 - **Origen correcto sin tocar nada.** El formulario del sitio (nombre y apellido
   antes de abrir WhatsApp o llamar) manda al CRM el mismo registro que mandaba a
   la planilla: código `AZ-XXXXXX`, gclid/gbraid/wbraid, campaña, palabra clave,
-  botón, zona y el origen calculado en el navegador. El mensaje de WhatsApp
-  lleva el código: «…vengo de la página web (ref. AZ-XXXXXX)».
-- **El chat queda atado al registro.** Por el código; si la persona lo borró,
-  por el nombre del «Hola, soy …» entre los registros de WhatsApp de las últimas
-  6 horas; si el mensaje es de la web y no hay registro, la oportunidad queda en
+  botón, zona y el origen calculado en el navegador. Desde el 9/12 el mensaje
+  de WhatsApp ya no lleva el código (el paciente no lo tiene que ver): solo
+  «Hola, soy Nombre Apellido, vengo de la página web…». Si llega un mensaje
+  con «(ref. AZ-XXXXXX)» (una página vieja en caché), se usa igual.
+- **El chat queda atado al registro por el nombre** (`elegirLead` en
+  `src/lib/leads-web.ts`), entre los registros de WhatsApp sin atar de las
+  últimas 24 horas: el nombre del «Hola, soy …» sin tildes ni mayúsculas, igual
+  o con un segundo nombre de más; si no se parece a ninguno, el del perfil de
+  WhatsApp. Desempata el motivo del mensaje y, al final, la hora más cercana al
+  mensaje. Un contacto que ya quedó atado a un registro reciente no toma otro.
+  Si el mensaje es de la web y no hay registro, la oportunidad queda en
   «Página Web». La oportunidad toma el origen del registro si no tenía:
   anuncio → Google Ads, Perfil de Empresa → Google Maps (o Google), orgánico,
   directo u otro sitio → Página Web, redes → Instagram o Facebook.
@@ -23,8 +29,9 @@ planilla «LEADS WEB» y su carga de conversiones offline.
   etapa que alcanza: Recibido, Conoce información, Preagenda, Confirmado (con el
   valor de la consulta con ese doctor) y Asiste (con el importe cobrado).
 - **Archivo para Google Ads.** `GET /api/leads-web/conversiones.csv`, con
-  usuario y contraseña (Basic). Plantilla «Conversions from clicks»: zona en la
-  primera fila, hora de pared, Order ID `<código>-<ETAPA>` para el dedup de
+  usuario y contraseña (Basic). Plantilla «Conversions from clicks»: la
+  primera fila son los encabezados (la conexión HTTPS nueva de Google no acepta
+  «Parameters:TimeZone»), la hora con la zona adentro («2026-12-09 19:30:00-03:00»), Order ID `<código>-<ETAPA>` para el dedup de
   Google. Solo leads con gclid y clic de los últimos 90 días. Google Ads lo lee
   una vez por día (Cargas → Programaciones, fuente HTTPS).
 
@@ -36,7 +43,8 @@ planilla «LEADS WEB» y su carga de conversiones offline.
   Conoce información y Recibido van como secundarias. Más adelante, con más
   volumen, Asiste con valor pasa a principal. Eso se cambia en Google Ads; acá
   solo se eligen nombres y cuáles se publican.
-- Código en el mensaje, con respaldo por nombre y hora.
+- Sin código visible en el mensaje: se ata por nombre y hora (9/12, a pedido
+  del consultorio).
 - Las llamadas entran al elegirlas al cargar el turno.
 - **Si chocan dos orígenes, gana Google Ads** (`origenQueQueda` en `src/lib/leads-web.ts`):
   pisa a Página Web, Meta Ads o el que eligió la recepción; ningún otro pisa a
