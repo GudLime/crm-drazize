@@ -222,6 +222,19 @@ describe("pantallas", () => {
     expect(r.embudo[1]?.avance).toBeNull();
     expect(r.tiempos.map((t) => t.nombre)).toEqual(["Confirmada"]);
   });
+
+  it("v11 — con la ganada en el cierre, el embudo de Resultados la suma al final", () => {
+    const v = vocabularioDe(config({ ...RESTAURANTE, oportunidad: { ...RESTAURANTE.oportunidad, pasoDeCierre: "Cierre" } }));
+    expect(v.camino).not.toContain("compro");
+    const grupo = {
+      embudo: CAMINO_OPORTUNIDAD.map((estado, i) => ({ estado, nombre: estado, llegaron: 10 - i, avance: null as number | null })),
+      tiempos: CAMINO_OPORTUNIDAD.filter((e) => e !== "compro").map((estado) => ({ estado, nombre: estado })),
+    };
+    expect(etapasDeLaInstancia(v, grupo, (a, b) => a / b).embudo.map((e) => e.nombre)).toEqual(["Confirmada"]);
+    const r = etapasDeLaInstancia(v, grupo, (a, b) => a / b, { conGanada: true });
+    expect(r.embudo.map((e) => e.nombre)).toEqual(["Confirmada", "Llegó"]);
+    expect(r.embudo[0]?.avance).toBe(0.5);
+  });
 });
 
 describe("menú del cliente (071)", () => {

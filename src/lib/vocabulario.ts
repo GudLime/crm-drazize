@@ -269,9 +269,14 @@ type GrupoConEtapas = {
 export function etapasDeLaInstancia<G extends GrupoConEtapas>(
   v: Vocabulario,
   grupo: G,
-  avance: (llegaron: number, de: number) => G["embudo"][number]["avance"]
+  avance: (llegaron: number, de: number) => G["embudo"][number]["avance"],
+  opciones: { conGanada?: boolean } = {}
 ): G {
-  const embudo = grupo.embudo.filter((e) => v.camino.includes(e.estado as EstadoOportunidad));
+  // v11 — Con la ganada en el cierre (el consultorio), el camino termina antes;
+  // el embudo de Resultados la suma al final: es el paso que importa.
+  const etapas: string[] = [...v.camino];
+  if (opciones.conGanada && !etapas.includes("compro") && estadoVisible(v, "compro")) etapas.push("compro");
+  const embudo = grupo.embudo.filter((e) => etapas.includes(e.estado));
   return {
     ...grupo,
     embudo: embudo.map((e, i) => ({
