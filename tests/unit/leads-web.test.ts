@@ -5,6 +5,7 @@ import {
   csvDeConversiones,
   horaDePared,
   identificadorDeClic,
+  origenQueQueda,
   leadWebEntranteSchema,
   nombreDelMensaje,
   orderIdDe,
@@ -96,5 +97,18 @@ describe("conversiones", () => {
     expect(lineas[1]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID");
     expect(lineas[2]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00,120000.00,ARS,AZ-R3CA5E-RESERVO");
     expect(lineas[3]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00,,,AZ-X-RECIBIDO');
+  });
+});
+
+describe("choque de orígenes (gana Google Ads)", () => {
+  it("Google Ads pisa a cualquier otro; los demás no pisan nada", () => {
+    expect(origenQueQueda(null, "Página Web")).toBe("Página Web");
+    expect(origenQueQueda("Página Web", "Google Ads")).toBe("Google Ads");
+    expect(origenQueQueda("Meta Ads", "Google Ads")).toBe("Google Ads");
+    expect(origenQueQueda("Teléfono · paciente que vuelve", "google ads")).toBe("google ads");
+    expect(origenQueQueda("Google Ads", "Meta Ads")).toBe("Google Ads");
+    expect(origenQueQueda("Google Ads", "Página Web")).toBe("Google Ads");
+    expect(origenQueQueda("Instagram", "Página Web")).toBe("Instagram");
+    expect(origenQueQueda("Instagram", null)).toBe("Instagram");
   });
 });

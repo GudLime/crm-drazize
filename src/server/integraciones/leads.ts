@@ -8,6 +8,7 @@ import {
   oportunidadParaElLead,
 } from "@/lib/leads";
 import { normalizarTelefono } from "@/lib/telefono";
+import { origenQueQueda } from "@/lib/leads-web";
 import { ESTADOS_ABIERTOS, resolverEdificiosPorNombre, type EstadoOportunidad } from "@/lib/ventas";
 import { findWhatsappContact } from "@/server/inbox/identity";
 import { createLeadForContact } from "@/server/inbox/lead-activity";
@@ -281,7 +282,8 @@ export async function recibirLead(
       .set({
         ultimaInteraccion: ahora,
         updatedAt: ahora,
-        ...(actual && !actual.origen ? { origen: lead.origen } : {}),
+        // 073 — Si chocan dos orígenes, gana Google Ads.
+        ...(actual && origenQueQueda(actual.origen, lead.origen) !== actual.origen ? { origen: lead.origen } : {}),
         ...(actual && !actual.edificioId && edificioId ? { edificioId } : {}),
       })
       .where(eq(schema.oportunidad.id, destino));

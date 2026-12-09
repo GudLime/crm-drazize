@@ -28,6 +28,7 @@ import {
 } from "@/lib/turnos";
 import { ESTADOS_ABIERTOS, ESTADOS_ABIERTOS_LISTA, type EstadoOportunidad } from "@/lib/ventas";
 import { cambiarEstadoOportunidad, registrarCreada, type Actor } from "@/server/oportunidad-historial";
+import { origenQueQueda } from "@/lib/leads-web";
 
 /**
  * 072 — Turnos de consultorio: configuración, bloqueos, disponibilidad y toma
@@ -782,7 +783,8 @@ export async function tomarTurno(
       .orderBy(desc(schema.oportunidad.updatedAt))
       .limit(1);
     const origen = input.origen?.trim() || null;
-    if (previa && origen && !previa.op.origen) {
+    // 073 — Si chocan, gana Google Ads.
+    if (previa && origen && origenQueQueda(previa.op.origen, origen) !== previa.op.origen) {
       await tx.update(schema.oportunidad).set({ origen }).where(eq(schema.oportunidad.id, previa.op.id));
     }
     const [op] = previa

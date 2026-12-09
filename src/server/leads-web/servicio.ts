@@ -13,6 +13,7 @@ import {
   normalizar,
   orderIdDe,
   origenesCandidatos,
+  origenQueQueda,
   refDelMensaje,
   VIGENCIA_CLIC_DIAS,
   vieneDeLaWeb,
@@ -168,7 +169,24 @@ export async function registrarLeadWeb(organizationId: string, d: LeadWebEntrant
     .values({ id: newId("leadWeb"), organizationId, ref, ...fila })
     .onConflictDoNothing({ target: [schema.leadWeb.organizationId, schema.leadWeb.ref] })
     .returning({ id: schema.leadWeb.id });
-  return insertada[0] ? "nuevo" : "repetido";
+  if (insertada[0]) return "nuevo";
+  // El mismo código otra vez, ahora con clic de anuncio: gana Google Ads.
+  if (hayClic) {
+    await db
+      .update(schema.leadWeb)
+      .set({ ...clic, origenWeb, origen: fila.origen, campana: fila.campana, palabraClave: fila.palabraClave, updatedAt: new Date() })
+      .where(
+        scoped(
+          schema.leadWeb.organizationId,
+          organizationId,
+          eq(schema.leadWeb.ref, ref),
+          isNull(schema.leadWeb.gclid),
+          isNull(schema.leadWeb.gbraid),
+          isNull(schema.leadWeb.wbraid)
+        )
+      );
+  }
+  return "repetido";
 }
 
 /* ------------------------------------------------------------------
@@ -224,12 +242,21 @@ async function vincular(
     })
     .where(eq(schema.leadWeb.id, lead.id));
   if (!op) return;
-  if (lead.origen && !op.origen) {
-    await db.update(schema.oportunidad).set({ origen: lead.origen }).where(eq(schema.oportunidad.id, op.id));
-  }
+  await aplicarOrigen(organizationId, op.id, op.origen, lead.origen);
   const vinculado = { ...lead, oportunidadId: op.id };
   await guardarConversion(organizationId, vinculado, "recibido", at);
   if (op.estado !== "recibido") await guardarConversion(organizationId, vinculado, op.estado as EstadoOportunidad, at);
+}
+
+/** El origen del lead va a la oportunidad si no tenía, o si es Google Ads (gana en un choque). */
+async function aplicarOrigen(organizationId: string, oportunidadId: string, actual: string | null, delLead: string | null) {
+  const queda = origenQueQueda(actual, delLead);
+  if (queda && queda !== actual) {
+    await getDb()
+      .update(schema.oportunidad)
+      .set({ origen: queda })
+      .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.id, oportunidadId)));
+  }
 }
 
 async function leadPorRef(organizationId: string, ref: string): Promise<FilaLead | null> {
@@ -425,6 +452,12 @@ export async function alCambiarEtapa(input: {
     if (!lead) return;
     if (!lead.oportunidadId) {
       await db.update(schema.leadWeb).set({ oportunidadId: input.oportunidadId, updatedAt: new Date() }).where(eq(schema.leadWeb.id, lead.id));
+      const [op] = await db
+        .select({ origen: schema.oportunidad.origen })
+        .from(schema.oportunidad)
+        .where(scoped(schema.oportunidad.organizationId, input.organizationId, eq(schema.oportunidad.id, input.oportunidadId)))
+        .limit(1);
+      await aplicarOrigen(input.organizationId, input.oportunidadId, op?.origen ?? null, lead.origen);
       await guardarConversion(input.organizationId, { ...lead, oportunidadId: input.oportunidadId }, "recibido", input.at);
     }
     await guardarConversion(input.organizationId, { ...lead, oportunidadId: input.oportunidadId }, input.etapa as EstadoOportunidad, input.at);

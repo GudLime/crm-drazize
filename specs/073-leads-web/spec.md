@@ -38,6 +38,12 @@ planilla «LEADS WEB» y su carga de conversiones offline.
   solo se eligen nombres y cuáles se publican.
 - Código en el mensaje, con respaldo por nombre y hora.
 - Las llamadas entran al elegirlas al cargar el turno.
+- **Si chocan dos orígenes, gana Google Ads** (`origenQueQueda` en `src/lib/leads-web.ts`):
+  pisa a Página Web, Meta Ads o el que eligió la recepción; ningún otro pisa a
+  Google Ads. Vale para el vínculo del chat, el registro repetido con clic, el
+  alta de turno y los leads por API.
+- La planilla sigue recibiendo cada contacto como respaldo, aunque deje de
+  actualizarse.
 
 ## Dónde va
 

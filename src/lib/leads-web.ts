@@ -55,6 +55,22 @@ export function origenesCandidatos(origenWeb: string | null | undefined, hayClic
   return ["Página Web"];
 }
 
+/**
+ * Si dos orígenes chocan, gana Google Ads (decisión del consultorio, 9/12):
+ * el origen nuevo pisa al que había solo si es Google Ads, o si no había.
+ */
+export function origenQueQueda(actual: string | null | undefined, nuevo: string | null | undefined): string | null {
+  const a = actual?.trim() || null;
+  const n = nuevo?.trim() || null;
+  if (!n) return a;
+  if (!a) return n;
+  return esGoogleAds(n) && !esGoogleAds(a) ? n : a;
+}
+
+export function esGoogleAds(origen: string | null | undefined): boolean {
+  return normalizar(origen ?? "") === "google ads";
+}
+
 /** Sin tildes, minúsculas, un espacio: para comparar nombres y frases. */
 export function normalizar(s: string): string {
   return s
