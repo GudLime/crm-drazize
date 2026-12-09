@@ -211,6 +211,31 @@ try {
   });
   ok("sin código, lo ata por nombre y hora", lB?.vinculo === "nombre" && lB?.contact_id === wa2.contactId, JSON.stringify(lB));
 
+  // Sin código, dos registros con el mismo nombre (uno de hace 20 h): el más
+  // cercano en hora. Mayúsculas, tildes y un segundo nombre no lo confunden.
+  const J1 = lead("J", { nombre: "Mónica", apellido: `Ñandú ${RUN}`, origen: "Directo" });
+  const J2 = lead("K", { nombre: "MONICA", apellido: `ñandu ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-K-${RUN}` });
+  ok("entran dos registros con el mismo nombre", (await desdeLaWeb(endpoint, J1)) === 201 && (await desdeLaWeb(endpoint, J2)) === 201);
+  await sql`update lead_web set created_at = now() - interval '20 hours' where organization_id = ${org} and ref = ${J1.id}`;
+  const nJ = `Web J ${RUN}`;
+  const waJ = await escribe(nJ, `Hola, soy monica Beatriz NANDU ${RUN}, vengo de la página web. Quiero consultar por un turno en el consultorio del Dr. Azize. Motivo: `);
+  const lJ2 = await hasta(async () => {
+    const l = await leadDe(J2.id);
+    return l?.contact_id ? l : null;
+  });
+  ok("sin código y con el nombre repetido: el registro más cercano en hora", lJ2?.contact_id === waJ.contactId, JSON.stringify({ k: lJ2?.contact_id, contacto: waJ.contactId }));
+  ok("el de hace 20 h queda libre", !(await leadDe(J1.id))?.contact_id);
+  ok("y la oportunidad toma Google Ads", (await opDe(waJ.contactId))?.origen === "Google Ads");
+
+  // Un registro de hace más de 24 h ya no se ata.
+  const L = lead("L", { nombre: "Ruperto", apellido: `Viejo ${RUN}`, origen: "Directo" });
+  await desdeLaWeb(endpoint, L);
+  await sql`update lead_web set created_at = now() - interval '25 hours' where organization_id = ${org} and ref = ${L.id}`;
+  const nL = `Web L ${RUN}`;
+  const waL = await escribe(nL, `Hola, soy Ruperto Viejo ${RUN}, vengo de la página web. Quiero consultar por un turno.`);
+  await espera(1500);
+  ok("un registro de hace más de 24 h no se ata", !(await leadDe(L.id))?.contact_id && Boolean(waL.contactId));
+
   // De la web pero sin registro: al menos Página Web.
   const nE = `Web E ${RUN}`;
   const wa3 = await escribe(nE, "Hola, soy Alguien Sinregistro, vengo de la página web. Quiero consultar por un turno.");
@@ -307,13 +332,12 @@ try {
   const csv = await res.text();
   ok("con las de Ajustes, el archivo", res.status === 200 && /text\/csv/.test(res.headers.get("content-type") ?? ""), String(res.status));
   const lineas = csv.trim().split("\r\n");
-  ok("primera fila: la zona", lineas[0] === `Parameters:TimeZone=${ZONA}`, lineas[0]);
-  ok("segunda: los encabezados de Google", lineas[1] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID", lineas[1]);
+  ok("primera fila: los encabezados de Google (sin «Parameters»)", lineas[0] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID" && !csv.includes("Parameters"), lineas[0]);
   const deA = lineas.filter((l) => l.startsWith(`GCLID-A-${RUN},`));
   ok("4 filas del lead A", deA.length === 4, deA.join(" | "));
   ok("con el nombre de cada conversión", deA.some((l) => l.includes(`,${nombresConv.reservo},`)) && deA.some((l) => l.includes(`,${nombresConv.compro},`)));
   ok("Order ID con el código y la etapa", deA.some((l) => l.endsWith(`,${A.id}-RESERVO`)));
-  ok("hora de pared, sin zona en la celda", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,/.test(deA[0] ?? ""), deA[0]);
+  ok("la hora lleva la zona adentro (-03:00)", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d-03:00,/.test(deA[0] ?? ""), deA[0]);
   ok("el de Maps (sin clic) no va", !csv.includes(D.id));
   ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
 
