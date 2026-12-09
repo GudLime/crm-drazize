@@ -364,7 +364,7 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
           }}
         >
           <Plus className="h-4 w-4" strokeWidth={1.8} />
-          Nueva {singular}
+          Agregar {singular}
         </Button>
         </div>
       }
@@ -539,7 +539,7 @@ export function OportunidadesClient({ reservas = false }: { reservas?: boolean }
           }
           action={
             <Button size="sm" onClick={abrirNueva}>
-              Nueva {singular}
+              Agregar {singular}
             </Button>
           }
         />

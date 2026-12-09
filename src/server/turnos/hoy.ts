@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, isNotNull, isNull, lt, or, sql } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, dayIsoInTz, zonedWallClockToUtc } from "@/lib/time/slots";
@@ -9,12 +9,10 @@ import { leerAjustes } from "./servicio";
 
 /**
  * v11 — La pantalla Hoy: lo que la recepción tiene que mover en el día. Las
- * preagendas que dio la IA para confirmar, los chats que esperan respuesta y
- * las confirmaciones de los turnos de mañana (por plantilla, cuando Meta la
- * apruebe). Los turnos de hoy los trae la agenda.
+ * preagendas que dio la IA para confirmar y las confirmaciones de los turnos
+ * de mañana (por plantilla, cuando Meta la apruebe). Los turnos de hoy los
+ * trae la agenda. Los chats sin responder viven en la Bandeja.
  */
-
-const MINUTOS_ESPERA_IA = 3;
 
 /** Medianoche de una fecha del consultorio, en UTC. */
 function medianoche(fecha: string, zona: string): Date {
@@ -31,15 +29,6 @@ export type PreagendaHoy = {
   tipo: string;
   inicio: string;
   porLaIa: boolean;
-};
-
-export type ChatSinResponder = {
-  conversationId: string;
-  contactId: string;
-  nombre: string | null;
-  ultimoMensaje: string | null;
-  esperaDesde: string;
-  derivada: boolean;
 };
 
 export type ConfirmacionManiana = {
@@ -62,7 +51,6 @@ export type HoyDto = {
   fecha: string;
   manana: string;
   preagendas: PreagendaHoy[];
-  sinResponder: ChatSinResponder[];
   confirmaciones: ConfirmacionManiana[];
   plantilla: EstadoPlantilla;
 };
@@ -103,53 +91,6 @@ async function turnosAbiertosDesde(
     tipo: t.tipoNombre,
     inicio: t.inicio.toISOString(),
     porLaIa: t.canal === "whatsapp",
-  }));
-}
-
-/**
- * Los chats cuyo último mensaje es del paciente y que nadie va a contestar
- * solo: derivados, con la IA apagada, o que esperan más de unos minutos.
- */
-async function sinResponder(organizationId: string): Promise<ChatSinResponder[]> {
-  const c = schema.conversation;
-  const espera = new Date(Date.now() - MINUTOS_ESPERA_IA * 60_000);
-  const filas = await getDb()
-    .select({
-      id: c.id,
-      contactId: c.contactId,
-      nombre: schema.contact.name,
-      lastInboundAt: c.lastInboundAt,
-      handoffAt: c.handoffAt,
-      ultimoMensaje: sql<string | null>`(
-        select m.text from ${schema.message} m
-        where m.conversation_id = ${c.id} and m.direction = 'in'
-        order by m.created_at desc limit 1
-      )`,
-    })
-    .from(c)
-    .innerJoin(schema.contact, eq(schema.contact.id, c.contactId))
-    .where(
-      scoped(
-        c.organizationId,
-        organizationId,
-        and(
-          eq(c.isTest, false),
-          isNull(schema.contact.archivedAt),
-          isNotNull(c.lastInboundAt),
-          sql`${c.lastInboundAt} >= coalesce(${c.lastMessageAt}, ${c.lastInboundAt})`,
-          or(isNotNull(c.handoffAt), eq(c.aiEnabled, false), lt(c.lastInboundAt, espera))
-        )
-      )
-    )
-    .orderBy(asc(c.lastInboundAt))
-    .limit(30);
-  return filas.map((f) => ({
-    conversationId: f.id,
-    contactId: f.contactId,
-    nombre: f.nombre,
-    ultimoMensaje: f.ultimoMensaje,
-    esperaDesde: (f.lastInboundAt ?? new Date()).toISOString(),
-    derivada: Boolean(f.handoffAt),
   }));
 }
 
@@ -199,13 +140,12 @@ export async function leerHoy(organizationId: string, ahora = new Date()): Promi
   const zona = ajustes.zonaHoraria;
   const fecha = dayIsoInTz(ahora, zona);
   const manana = addDaysISO(fecha, 1);
-  const [pre, chats, conf, plantilla] = await Promise.all([
+  const [pre, conf, plantilla] = await Promise.all([
     preagendas(organizationId, medianoche(fecha, zona)),
-    sinResponder(organizationId),
     turnosDeManiana(organizationId, manana, zona),
     estadoPlantilla(organizationId, ajustes.plantillaConfirmacion),
   ]);
-  return { fecha, manana, preagendas: pre, sinResponder: chats, confirmaciones: conf, plantilla };
+  return { fecha, manana, preagendas: pre, confirmaciones: conf, plantilla };
 }
 
 export class ConfirmacionError extends Error {

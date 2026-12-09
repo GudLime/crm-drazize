@@ -150,6 +150,11 @@ export function pideMotivo(v: Vocabulario, estado: EstadoOportunidad): boolean {
   return !v.cierresConMotivo || v.cierresConMotivo.includes(estado);
 }
 
+/** v2 — Si el motivo de ese cierre es obligatorio: con `cierresConMotivo`, para esos; si no, la regla de siempre. */
+export function motivoObligatorioPara(v: Vocabulario, estado: EstadoOportunidad): boolean {
+  return v.cierresConMotivo ? v.cierresConMotivo.includes(estado) : v.motivoObligatorio;
+}
+
 /** ¿Esta pantalla está apagada en esta instancia? */
 export function pantallaOculta(v: Vocabulario, p: PantallaMenu): boolean {
   return v.menu.ocultas.includes(p);

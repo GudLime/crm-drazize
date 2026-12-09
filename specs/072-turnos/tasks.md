@@ -29,3 +29,11 @@
 - [x] T20 Bandeja (`bandeja` en el archivo del cliente): vistas Necesitan respuesta, Derivadas por la IA, Todas y Cerrados; etiquetas IA derivó, Pide turno y Paciente; Paciente y Turnos en el panel; pestaña «Confirmar turno»; `{doctor}`, `{dia}` y `{hora}` en respuestas rápidas.
 - [x] T21 Turnos en tablero por etapa con Asiste, Cancela y No calificado; Pacientes con último y próximo turno, doctor y origen; la página del paciente con su historial; Resultados con la sección del consultorio.
 - [x] T22 `scripts/e2e-agenda.mjs` y `scripts/e2e-turnos.mjs` en verde, con los chequeos v11.
+
+## v2 — Segunda tanda (8/12)
+
+- [x] T23 Hoy: la columna derecha son los turnos del día (pasados arriba, los que faltan abajo) con Asistió y Ausente; «Chats sin responder» sale de Hoy.
+- [x] T24 Vista del turno: con Turnos quedan Timeline y Últimos mensajes; textos sin género fijo («Alta de turno», «Ver el detalle», «Agregar turno»).
+- [x] T25 Cerrar como desplegable: Asiste con confirmación (marca el turno como asistido), Cancela pregunta si reprograma (ventana con la agenda del día) o pide motivo, No calificado pide motivo. `motivoObligatorioPara` para los cierres de `cierresConMotivo`.
+- [x] T26 Agenda con el diseño nuevo: una sola barra, doctores en círculos que se prenden y apagan, acciones con ícono que se abren al pasar el mouse, cabecera del doctor en una línea.
+- [x] T27 La lista de turnos del día usa las acciones de la agenda (Asistió, Ausente, Cancelar turno) y muestra «Ausente».

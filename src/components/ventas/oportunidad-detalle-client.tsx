@@ -1,7 +1,10 @@
 "use client";
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
-import { pideMotivo } from "@/lib/vocabulario";
+import { Ventana } from "@/components/ui/ventana";
+import { VentanaReprogramar } from "@/components/turnos/reprogramar-agenda";
+import { useHistorialPaciente } from "@/components/turnos/paciente-turnos";
+import { motivoObligatorioPara, pideMotivo } from "@/lib/vocabulario";
 import Link from "next/link";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useVolver } from "@/components/volver";
@@ -184,7 +187,7 @@ async function mensajeError(res: Response | null): Promise<string> {
 
 type IconoDeOrigen = Map<string, { icono: string; imagen: string | null }>;
 
-export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean } = {}) {
+export function OportunidadDetalleClient({ agenda = false, turnos = false }: { agenda?: boolean; turnos?: boolean } = {}) {
   const { id } = useParams<{ id: string }>();
   const voc = useVocabulario();
   const singular = enFrase(voc.singular);
@@ -240,6 +243,31 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
       setOrigenes(new Map(origenes.map((o) => [o.nombre, { icono: o.icono, imagen: o.imagen }])));
     })();
   }, [cargar]);
+
+  const avisarTurno = useAvisoGuardado();
+  // v2 — Con Turnos: el turno de esta oportunidad (para Asiste y Reprogramar desde el cierre).
+  const [revTurno, setRevTurno] = useState(0);
+  const historial = useHistorialPaciente(datos?.contacto?.id ?? "", revTurno, turnos && Boolean(datos?.contacto));
+  const turnoDelHistorial = historial?.turnos.find((t) => t.oportunidadId === id);
+  const turnoDeEsta = turnoDelHistorial
+    ? { id: turnoDelHistorial.id, nombre: datos?.contacto?.nombre ?? "", inicio: turnoDelHistorial.inicio, profesionalId: turnoDelHistorial.profesionalId }
+    : null;
+
+  async function marcarTurno(turnoId: string, accion: "asistio") {
+    setError(null);
+    const res = await fetch(`/api/turnos/${turnoId}/estado`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ accion }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setError(await mensajeError(res));
+      return false;
+    }
+    await cargar();
+    setRevTurno((r) => r + 1);
+    return true;
+  }
 
   async function cambiarEstado(estado: EstadoOportunidad, motivoCierre?: string | null) {
     setError(null);
@@ -541,7 +569,18 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
             )}
           </div>
 
-          <BarraDeAvance estado={op.estado} motivo={op.motivoCierre} onCambiar={cambiarEstado} />
+          <BarraDeAvance
+            estado={op.estado}
+            motivo={op.motivoCierre}
+            onCambiar={cambiarEstado}
+            turno={turnoDeEsta}
+            onAsistio={turnoDeEsta ? () => marcarTurno(turnoDeEsta.id, "asistio") : undefined}
+            onReprogramado={() => {
+              avisarTurno("Turno reprogramado");
+              void cargar();
+              setRevTurno((r) => r + 1);
+            }}
+          />
           <AvisosDeReglas objetos={objetos} />
 
           {op.paraCerrar && (
@@ -583,7 +622,10 @@ export function OportunidadDetalleClient({ agenda = false }: { agenda?: boolean 
                   ["notas", "Notas", datos.notas.length],
                   ["mensajes", "Últimos mensajes", null],
                 ] as const
-              ).map(([valor, texto, n]) => (
+              )
+                // v2 — En un consultorio (Turnos) quedan Timeline y Últimos mensajes.
+                .filter(([valor]) => !turnos || valor === "timeline" || valor === "mensajes")
+                .map(([valor, texto, n]) => (
                 <button
                   key={valor}
                   type="button"
@@ -722,10 +764,16 @@ const ULTIMA = "[clip-path:polygon(0_0,100%_0,100%_100%,0_100%,14px_50%)] pl-[22
  * motivo, y recién con OK cambia la etapa: sin motivo no se cierra. Con
  * «paso de cierre» (un restaurante), la barra de siempre.
  */
+/** v2 — El turno de la agenda atado a esta oportunidad (con Turnos). */
+type TurnoDeLaOportunidad = { id: string; nombre: string; inicio: string; profesionalId: string };
+
 function BarraDeAvance(props: {
   estado: EstadoOportunidad;
   motivo: string | null;
   onCambiar: (e: EstadoOportunidad, motivo?: string | null) => Promise<boolean | void>;
+  turno?: TurnoDeLaOportunidad | null;
+  onAsistio?: () => Promise<boolean | void>;
+  onReprogramado?: () => void;
 }) {
   const voc = useVocabulario();
   if (voc.ganadaEnElCierre) return <BarraConPasoDeCierre {...props} />;
@@ -836,7 +884,7 @@ function BarraConCierreAparte({
         <VentanaMotivoCierre
           cierre={nombreEstado(voc, eligiendo)}
           motivos={voc.motivos}
-          obligatorio={voc.motivoObligatorio}
+          obligatorio={motivoObligatorioPara(voc, eligiendo)}
           onConfirmar={(m) => onCambiar(eligiendo, m)}
           onCerrar={() => setEligiendo(null)}
         />
@@ -849,13 +897,24 @@ function BarraConPasoDeCierre({
   estado,
   motivo,
   onCambiar,
+  turno = null,
+  onAsistio,
+  onReprogramado,
 }: {
   estado: EstadoOportunidad;
   motivo: string | null;
   onCambiar: (e: EstadoOportunidad, motivo?: string | null) => Promise<boolean | void>;
+  turno?: TurnoDeLaOportunidad | null;
+  onAsistio?: () => Promise<boolean | void>;
+  onReprogramado?: () => void;
 }) {
-  const [cerrando, setCerrando] = useState(false);
   const [eligiendo, setEligiendo] = useState<EstadoOportunidad | null>(null);
+  // v2 — Cerrar es un desplegable: Asiste pide confirmación; Cancela, si hay
+  // turno, pregunta si reprograma (y abre la agenda) antes de pedir el motivo.
+  const [confirmando, setConfirmando] = useState<EstadoOportunidad | null>(null);
+  const [preguntaReprograma, setPreguntaReprograma] = useState(false);
+  const [reprogramando, setReprogramando] = useState(false);
+  const [guardando, setGuardando] = useState(false);
   const voc = useVocabulario();
   const camino = voc.camino;
   // 071 — Los cierres que no están en el camino (Perdido, No calificado; en
@@ -867,11 +926,27 @@ function BarraConPasoDeCierre({
   const ganada = voc.ganadaEnElCierre && estado === "compro";
   const perdida = !ganada && (cierres.includes(estado) || estado === "perdido" || estado === "no_calificado");
   const cerrada = ganada || perdida;
+  const turnoAbierto = Boolean(turno) && (estado === "visito" || estado === "reservo");
+
+  function elegirCierre(cierre: EstadoOportunidad) {
+    if (cierre === "compro") return setConfirmando(cierre);
+    if (cierre === "perdido" && turnoAbierto) return setPreguntaReprograma(true);
+    if (pideMotivo(voc, cierre)) return setEligiendo(cierre);
+    void onCambiar(cierre, null);
+  }
+
+  async function confirmarCierre() {
+    if (!confirmando) return;
+    setGuardando(true);
+    const ok = confirmando === "compro" && turnoAbierto && onAsistio ? await onAsistio() : await onCambiar(confirmando, null);
+    setGuardando(false);
+    if (ok !== false) setConfirmando(null);
+  }
 
   return (
     <div className="mt-5">
-      {/* En pantallas angostas no se parte: se desplaza. */}
-      <ol className="flex gap-1 overflow-x-auto pb-0.5" aria-label="Avance">
+      {/* En pantallas angostas no se parte: se desplaza. Desde sm no recorta el menú de Cerrar. */}
+      <ol className="flex gap-1 overflow-x-auto pb-0.5 sm:overflow-visible" aria-label="Avance">
         {camino.map((paso, i) => {
           const hecho = ganada || (!perdida && indice >= 0 && i < indice);
           const actual = paso === estado;
@@ -905,10 +980,15 @@ function BarraConPasoDeCierre({
           );
         })}
         <li className="min-w-[118px] flex-1">
+          <Menu
+            alinear="derecha"
+            envoltorio="w-full"
+            boton={(abierto, alternar) => (
           <button
             type="button"
-            onClick={() => setCerrando((v) => !v)}
-            aria-expanded={cerrando}
+            onClick={alternar}
+            aria-expanded={abierto}
+            aria-haspopup="menu"
             className={cn(
               "flex h-10 w-full items-center justify-center gap-1.5 rounded-[10px] text-[13.5px] font-medium transition-colors",
               ULTIMA,
@@ -927,31 +1007,87 @@ function BarraConPasoDeCierre({
               <Flag className="size-3.5 shrink-0" />
             )}
             <span className="truncate">{cerrada ? nombreEstado(voc, estado) : voc.etiquetaCerrar}</span>
+            <ChevronDown className="size-3.5 shrink-0 opacity-70" />
           </button>
+            )}
+          >
+            {(cerrar) => (
+              <>
+                <MenuTitulo>Cerrar como</MenuTitulo>
+                {cierres.map((cierre) => (
+                  <MenuItem
+                    key={cierre}
+                    disabled={cierre === estado}
+                    marcado={cierre === estado}
+                    onClick={() => {
+                      cerrar();
+                      elegirCierre(cierre);
+                    }}
+                  >
+                    {nombreEstado(voc, cierre)}
+                  </MenuItem>
+                ))}
+              </>
+            )}
+          </Menu>
         </li>
       </ol>
       {perdida && motivo && <p className="mt-2 text-[12.5px] text-text-3">Motivo: {motivo}</p>}
-      {cerrando && (
-        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl bg-subtle p-3">
-          <span className="mr-1 text-[12.5px] font-medium text-text-2">Cerrar como</span>
-          {cierres.map((cierre) => (
-            <Button key={cierre} size="sm" variant="outline" disabled={cierre === estado} onClick={() => (pideMotivo(voc, cierre) ? setEligiendo(cierre) : void onCambiar(cierre, null))}>
-              {nombreEstado(voc, cierre)}
+      {confirmando && (
+        <Ventana titulo={`¿Cerrar como ${nombreEstado(voc, confirmando)}?`} onCerrar={() => setConfirmando(null)}>
+          <p className="text-sm text-text-2">Esto lo cierra. ¿Estás seguro?</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button variant="ghost" onClick={() => setConfirmando(null)}>
+              No
             </Button>
-          ))}
-        </div>
+            <Button onClick={() => void confirmarCierre()} disabled={guardando}>
+              Sí
+            </Button>
+          </div>
+        </Ventana>
+      )}
+      {preguntaReprograma && (
+        <Ventana titulo="¿Reprograma?" onCerrar={() => setPreguntaReprograma(false)}>
+          <p className="text-sm text-text-2">Si le das otro día y horario, el turno sigue en pie. Si no, se cancela y se pide el motivo.</p>
+          <div className="mt-4 flex justify-end gap-2">
+            <Button
+              variant="ghost"
+              onClick={() => {
+                setPreguntaReprograma(false);
+                if (pideMotivo(voc, "perdido")) setEligiendo("perdido");
+                else void onCambiar("perdido", null);
+              }}
+            >
+              No
+            </Button>
+            <Button
+              onClick={() => {
+                setPreguntaReprograma(false);
+                setReprogramando(true);
+              }}
+            >
+              Sí
+            </Button>
+          </div>
+        </Ventana>
+      )}
+      {reprogramando && turno && (
+        <VentanaReprogramar
+          turno={turno}
+          onCerrar={() => setReprogramando(false)}
+          onListo={() => {
+            setReprogramando(false);
+            onReprogramado?.();
+          }}
+        />
       )}
       {/* v7 — El motivo se pide en una ventana. */}
       {eligiendo && (
         <VentanaMotivoCierre
           cierre={nombreEstado(voc, eligiendo)}
           motivos={voc.motivos}
-          obligatorio={voc.motivoObligatorio}
-          onConfirmar={async (m) => {
-            const ok = await onCambiar(eligiendo, m);
-            if (ok !== false) setCerrando(false);
-            return ok;
-          }}
+          obligatorio={motivoObligatorioPara(voc, eligiendo)}
+          onConfirmar={(m) => onCambiar(eligiendo, m)}
           onCerrar={() => setEligiendo(null)}
         />
       )}
@@ -1152,7 +1288,7 @@ function Timeline({
                     href={`/oportunidades/${anterior.id}`}
                     className="text-[12.5px] font-medium text-brand-ink hover:underline"
                   >
-                    Ver esa {enFrase(voc.singular)} →
+                    Ver el detalle →
                   </Link>
                 </div>
               </li>
@@ -1448,11 +1584,10 @@ function UltimosMensajes({
   conversacion: OportunidadDetalleDto["conversacion"];
   enChat: string | null;
 }) {
-  const voc = useVocabulario();
   return (
     <div className="space-y-4">
       {mensajes.length === 0 ? (
-        <p className="py-8 text-center text-sm text-text-3">No hay mensajes en esta {enFrase(voc.singular)}.</p>
+        <p className="py-8 text-center text-sm text-text-3">Todavía no hay mensajes.</p>
       ) : (
         <ul className="space-y-2 rounded-2xl bg-chat p-3">
           {mensajes.map((m) => {

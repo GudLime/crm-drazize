@@ -4,6 +4,7 @@ import { MessageCircle, Send } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { TurnosDelDia } from "@/components/turnos/turnos-del-dia";
+import { TurnosDeHoy } from "./turnos-de-hoy";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
@@ -13,9 +14,9 @@ import { nombreEstado } from "@/lib/vocabulario";
 import type { HoyDto } from "@/server/turnos/hoy";
 
 /**
- * v11 — Hoy: arriba lo que espera a alguien (preagendas de la IA y chats sin
- * responder), después los turnos del día y al final las confirmaciones de
- * mañana. Cada bloque vacío lo dice en una línea.
+ * v11 — Hoy: arriba las preagendas de la IA y los turnos del día (con
+ * Asistió y Ausente), después la agenda de hoy por doctor y al final las
+ * confirmaciones de mañana. Cada bloque vacío lo dice en una línea.
  */
 
 const fmtDia = new Intl.DateTimeFormat("es-AR", { weekday: "long", day: "numeric", month: "long" });
@@ -28,15 +29,6 @@ function cuando(iso: string, hoy: string, manana: string): string {
   if (dia === hoy) return `Hoy ${hora}`;
   if (dia === manana) return `Mañana ${hora}`;
   return `${fmtDia.format(d)} ${hora}`;
-}
-
-function hace(iso: string): string {
-  const min = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
-  if (min < 60) return `hace ${min} min`;
-  const h = Math.round(min / 60);
-  if (h < 24) return `hace ${h} h`;
-  const d = Math.round(h / 24);
-  return d === 1 ? "hace 1 día" : `hace ${d} días`;
 }
 
 function Bloque({ titulo, cuenta, children, accion }: { titulo: string; cuenta?: number; children: React.ReactNode; accion?: React.ReactNode }) {
@@ -60,6 +52,8 @@ export function HoyClient() {
   const [hoy, setHoy] = useState<HoyDto | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState<string | null>(null);
+  // Marcar en un bloque recarga los otros: los turnos de hoy salen de la misma agenda.
+  const [rev, setRev] = useState(0);
 
   const cargar = useCallback(async () => {
     const res = await fetch("/api/hoy").catch(() => null);
@@ -71,9 +65,17 @@ export function HoyClient() {
     setHoy((await res.json()) as HoyDto);
   }, []);
 
+  const recargar = useCallback(() => {
+    setRev((r) => r + 1);
+    void cargar();
+  }, [cargar]);
+
   useEffect(() => {
     void cargar();
-    const id = window.setInterval(() => void cargar(), 60_000);
+    const id = window.setInterval(() => {
+      setRev((r) => r + 1);
+      void cargar();
+    }, 60_000);
     return () => window.clearInterval(id);
   }, [cargar]);
 
@@ -165,32 +167,13 @@ export function HoyClient() {
         )}
       </Bloque>
 
-      <Bloque titulo="Chats sin responder" cuenta={hoy.sinResponder.length}>
-        {hoy.sinResponder.length === 0 ? (
-          <p className="text-sm text-text-3">Ningún paciente espera respuesta.</p>
-        ) : (
-          <ul className="divide-y">
-            {hoy.sinResponder.map((c) => (
-              <li key={c.conversationId}>
-                <Link href={`/inbox?conversation=${c.conversationId}`} className="flex items-start justify-between gap-3 py-2.5 hover:bg-subtle">
-                  <span className="min-w-0">
-                    <span className="flex items-center gap-2 font-semibold">
-                      {c.nombre ?? "Sin nombre"}
-                      {c.derivada && <Badge variant="secondary">IA derivó</Badge>}
-                    </span>
-                    <span className="block truncate text-[13px] text-text-3">{c.ultimoMensaje ?? "Adjunto"}</span>
-                  </span>
-                  <span className="whitespace-nowrap text-[12.5px] text-text-3">{hace(c.esperaDesde)}</span>
-                </Link>
-              </li>
-            ))}
-          </ul>
-        )}
+      <Bloque titulo="Turnos del día">
+        <TurnosDeHoy rev={rev} onCambio={recargar} />
       </Bloque>
 
       <div className="lg:col-span-2">
         <Bloque titulo="Turnos de hoy">
-          <TurnosDelDia embebido />
+          <TurnosDelDia key={rev} embebido />
         </Bloque>
       </div>
 
