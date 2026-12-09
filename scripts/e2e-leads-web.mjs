@@ -175,10 +175,12 @@ try {
   }
   const pn = cred.phone_number_id;
   let k = 0;
-  async function escribe(nombre, texto) {
+  let ultimoFrom = "";
+  async function escribe(nombre, texto, mismoFrom = null) {
     k++;
     nombres.push(nombre);
-    const from = `54911${String(Date.now()).slice(-5)}${k}`;
+    const from = mismoFrom ?? `54911${String(Date.now()).slice(-5)}${k}`;
+    ultimoFrom = from;
     const st = await postWa(cuerpoWa({ pn, from, name: nombre, text: texto, wamid: `wamid.073.${RUN}.${k}` }));
     const contacto = await hasta(async () => (await sql`select id from contact where organization_id = ${org} and name = ${nombre}`)[0]);
     return { st, contactId: contacto?.id };
@@ -217,6 +219,24 @@ try {
     return o?.origen ? o : null;
   });
   ok("de la web sin registro: origen Página Web", opE?.origen === "Página Web", JSON.stringify(opE));
+
+  // Choque de orígenes: ya estaba en Página Web y vuelve con el código de un clic de anuncio → Google Ads.
+  const fromE = ultimoFrom;
+  const G = lead("G", { ...conAnuncio, click_id: `gclid:GCLID-G-${RUN}` });
+  ok("entra un registro nuevo con clic", (await desdeLaWeb(endpoint, G)) === 201);
+  await escribe(nE, `Hola, soy WebG Prueba ${RUN}, vengo de la página web (ref. ${G.id}). Quiero consultar por un turno.`, fromE);
+  const opE2 = await hasta(async () => {
+    const o = await opDe(wa3.contactId);
+    return o?.origen === "Google Ads" ? o : null;
+  });
+  ok("en un choque gana Google Ads (pisa Página Web)", opE2?.origen === "Google Ads", JSON.stringify(await opDe(wa3.contactId)));
+
+  // El mismo código otra vez, ahora con clic: el registro pasa a Google Ads.
+  const H = lead("H", { origen: "Directo" });
+  await desdeLaWeb(endpoint, H);
+  await desdeLaWeb(endpoint, { ...H, ...conAnuncio, click_id: `gclid:GCLID-H-${RUN}` });
+  const lH = await leadDe(H.id);
+  ok("el mismo código con clic después: queda Google Ads con su gclid", lH?.origen === "Google Ads" && lH?.gclid === `GCLID-H-${RUN}`, JSON.stringify({ o: lH?.origen, g: lH?.gclid }));
 
   // Un chat cualquiera no toca nada.
   const nF = `Web F ${RUN}`;
@@ -263,13 +283,13 @@ try {
   ok("con otro nombre no sugiere nada", r.json?.llamadas?.length === 0);
   r = await api("/api/turnos", {
     method: "POST",
-    body: { nombre: nombreC, profesionalId: prof.id, tipoId: tipo.id, inicio: utc(dia, "11:00"), forzarHorario: true, sobreturno: true, leadWebId: idC },
+    body: { nombre: nombreC, profesionalId: prof.id, tipoId: tipo.id, inicio: utc(dia, "11:00"), forzarHorario: true, sobreturno: true, leadWebId: idC, origen: "Referido" },
   });
   ok("carga el turno de la llamada", r.status === 201, JSON.stringify(r.json));
   const lC = await leadDe(C.id);
   ok("la llamada queda atada a mano", lC?.vinculo === "manual" && lC?.oportunidad_id === r.json?.turno?.oportunidadId, JSON.stringify(lC));
   const opC = (await sql`select origen from oportunidad where id = ${r.json?.turno?.oportunidadId}`)[0];
-  ok("el turno de la llamada toma el origen Google Ads", opC?.origen === "Google Ads", JSON.stringify(opC));
+  ok("el turno de la llamada queda en Google Ads aunque eligieran otro origen", opC?.origen === "Google Ads", JSON.stringify(opC));
   ok("y quedan Recibido y Confirmado", (await etapasDe(C.id)).map((e) => e.etapa).join() === "recibido,reservo");
 
   // --- El panel del chat ---
