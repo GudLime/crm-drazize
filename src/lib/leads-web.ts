@@ -172,13 +172,27 @@ export function conversionesConfiguradas(
 }
 
 export type FilaConversion = {
-  gclid: string;
+  /** Uno solo de los tres identificadores de clic; los otros dos, null. */
+  gclid: string | null;
+  gbraid?: string | null;
+  wbraid?: string | null;
   nombre: string;
   ocurrioAt: Date;
   valorCentavos: number | null;
   moneda: string;
   orderId: string;
 };
+
+/**
+ * El identificador de clic que va al archivo: uno solo, el gclid si está, si
+ * no el gbraid y si no el wbraid. Null si no hay ninguno.
+ */
+export function clicParaGoogle(l: { gclid: string | null; gbraid: string | null; wbraid: string | null }) {
+  if (l.gclid) return { gclid: l.gclid, gbraid: null, wbraid: null };
+  if (l.gbraid) return { gclid: null, gbraid: l.gbraid, wbraid: null };
+  if (l.wbraid) return { gclid: null, gbraid: null, wbraid: l.wbraid };
+  return null;
+}
 
 /** «2026-12-09 14:05:00» en la zona del negocio. */
 export function horaDePared(d: Date, zona: string): string {
@@ -223,19 +237,25 @@ export function horaConZona(d: Date, zona: string): string {
  * El archivo de conversiones desde clics de Google Ads (plantilla «Conversions
  * from clicks»). La primera fila son los encabezados: la conexión HTTPS nueva
  * de Google Ads no acepta la fila «Parameters:TimeZone=…», así que la zona va
- * dentro de cada hora.
+ * dentro de cada hora. GBRAID y WBRAID van al final; cada fila lleva uno solo
+ * de los tres identificadores y los otros dos vacíos.
  */
+export const ENCABEZADOS_GOOGLE =
+  "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID,GBRAID,WBRAID";
+
 export function csvDeConversiones(filas: readonly FilaConversion[], zona: string): string {
-  const lineas = ["Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID"];
+  const lineas = [ENCABEZADOS_GOOGLE];
   for (const f of filas) {
     lineas.push(
       [
-        celda(f.gclid),
+        celda(f.gclid ?? ""),
         celda(f.nombre),
         horaConZona(f.ocurrioAt, zona),
         f.valorCentavos === null ? "" : montoParaGoogle(f.valorCentavos),
         f.valorCentavos === null ? "" : f.moneda,
         celda(f.orderId),
+        celda(f.gbraid ?? ""),
+        celda(f.wbraid ?? ""),
       ].join(",")
     );
   }

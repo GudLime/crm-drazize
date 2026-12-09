@@ -4,6 +4,7 @@ import {
   conversionesConfiguradas,
   csvDeConversiones,
   horaDePared,
+  clicParaGoogle,
   desfasajeDeZona,
   filaDeEjemplo,
   elegirLead,
@@ -98,9 +99,9 @@ describe("conversiones", () => {
       "America/Argentina/Buenos_Aires"
     );
     const lineas = csv.trim().split("\r\n");
-    expect(lineas[0]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID");
-    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000,ARS,AZ-R3CA5E-RESERVO");
-    expect(lineas[2]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00-03:00,,,AZ-X-RECIBIDO');
+    expect(lineas[0]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID,GBRAID,WBRAID");
+    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000,ARS,AZ-R3CA5E-RESERVO,,");
+    expect(lineas[2]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00-03:00,,,AZ-X-RECIBIDO,,');
     expect(csv).not.toContain("Parameters");
   });
 });
@@ -163,12 +164,37 @@ describe("fila de ejemplo para configurar la conexión", () => {
     const ahora = new Date("2026-12-09T23:10:00Z"); // 20:10 en Buenos Aires
     const f = filaDeEjemplo("Confirmado (CRM)", "America/Argentina/Buenos_Aires", ahora);
     const csv = csvDeConversiones([f], "America/Argentina/Buenos_Aires").trim().split("\r\n");
-    expect(csv[1]).toBe("TEST_CONFIGURACION_GUDLIME,Confirmado (CRM),2026-12-08 12:00:00-03:00,100000,ARS,TEST-CONFIG-1");
+    expect(csv[1]).toBe("TEST_CONFIGURACION_GUDLIME,Confirmado (CRM),2026-12-08 12:00:00-03:00,100000,ARS,TEST-CONFIG-1,,");
   });
 
   it("de madrugada en Buenos Aires (ya otro día en UTC) sigue siendo ayer de acá", () => {
     const ahora = new Date("2026-12-10T02:30:00Z"); // 23:30 del 9 en Buenos Aires
     const f = filaDeEjemplo("Confirmado (CRM)", "America/Argentina/Buenos_Aires", ahora);
     expect(csvDeConversiones([f], "America/Argentina/Buenos_Aires")).toContain(",2026-12-08 12:00:00-03:00,");
+  });
+});
+
+describe("gbraid y wbraid", () => {
+  it("uno solo por fila: gclid, si no gbraid, si no wbraid", () => {
+    expect(clicParaGoogle({ gclid: "G", gbraid: "B", wbraid: "W" })).toEqual({ gclid: "G", gbraid: null, wbraid: null });
+    expect(clicParaGoogle({ gclid: null, gbraid: "B", wbraid: "W" })).toEqual({ gclid: null, gbraid: "B", wbraid: null });
+    expect(clicParaGoogle({ gclid: null, gbraid: null, wbraid: "W" })).toEqual({ gclid: null, gbraid: null, wbraid: "W" });
+    expect(clicParaGoogle({ gclid: null, gbraid: null, wbraid: null })).toBeNull();
+  });
+
+  it("las filas de gbraid y wbraid dejan vacío Google Click ID", () => {
+    const d = new Date("2026-12-09T17:05:00Z");
+    const base = { nombre: "Asiste (CRM)", ocurrioAt: d, valorCentavos: 9_000_000, moneda: "ARS" };
+    const csv = csvDeConversiones(
+      [
+        { ...base, gclid: null, gbraid: "GB1", wbraid: null, orderId: "AZ-1-COMPRO" },
+        { ...base, gclid: null, gbraid: null, wbraid: "WB1", orderId: "AZ-2-COMPRO" },
+      ],
+      "America/Argentina/Buenos_Aires"
+    )
+      .trim()
+      .split("\r\n");
+    expect(csv[1]).toBe(",Asiste (CRM),2026-12-09 14:05:00-03:00,90000,ARS,AZ-1-COMPRO,GB1,");
+    expect(csv[2]).toBe(",Asiste (CRM),2026-12-09 14:05:00-03:00,90000,ARS,AZ-2-COMPRO,,WB1");
   });
 });
