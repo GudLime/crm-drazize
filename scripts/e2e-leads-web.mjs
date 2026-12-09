@@ -1,0 +1,327 @@
+/**
+ * 073 — Self-test de los leads de la web y el archivo para Google Ads.
+ *
+ * Hace de sitio (manda contactos como el formulario de la web, desde el origen
+ * permitido y desde otro), de Meta (el webhook con el mensaje que abre la web)
+ * y de recepción (avanza las etapas, carga un turno de una llamada). Al final
+ * lee el archivo como lo lee Google Ads, con usuario y contraseña.
+ *
+ * Uso: app corriendo con LEADS_WEB=on, TURNOS=on, WA_MOCK_ENABLED=true y un
+ * CLIENTE_CONFIG de consultorio, con la BD migrada:
+ *   node --env-file=.env scripts/e2e-leads-web.mjs
+ * Sale con 1 si algo falla. Borra lo que crea.
+ */
+import { createCipheriv, createHmac, randomBytes } from "node:crypto";
+import postgres from "postgres";
+
+const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
+const VT = process.env.META_WEBHOOK_VERIFY_TOKEN ?? "";
+const APP_SECRET = process.env.META_APP_SECRET ?? "";
+const PASSWORD = process.env.E2E_PASSWORD ?? "prueba-prueba-123";
+const SITIO = "https://drazize.com.ar";
+// Solo letras: el código y el nombre de prueba se leen como los de una persona.
+const RUN = Date.now().toString(36).toUpperCase().slice(-5).replace(/\d/g, (d) => "QRSTUVWXYZ"[Number(d)]);
+const ZONA = "America/Argentina/Buenos_Aires";
+let fallas = 0;
+const ok = (nombre, cond, detalle = "") => {
+  console.log(`${cond ? "✓" : "✗"} ${nombre}${cond || !detalle ? "" : ` — ${detalle}`}`);
+  if (!cond) fallas++;
+};
+const espera = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(fn, ms = 15000) {
+  const fin = Date.now() + ms;
+  for (;;) {
+    const v = await fn();
+    if (v || Date.now() > fin) return v;
+    await espera(300);
+  }
+}
+
+let cookie = "";
+async function api(ruta, { method = "GET", body, headers = {} } = {}) {
+  const res = await fetch(`${BASE}${ruta}`, {
+    method,
+    headers: { "content-type": "application/json", origin: BASE, ...(cookie ? { cookie } : {}), ...headers },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const set = res.headers.getSetCookie?.() ?? [];
+  if (set.length) cookie = set.map((c) => c.split(";")[0]).join("; ");
+  const texto = await res.text();
+  let json = null;
+  try {
+    json = JSON.parse(texto);
+  } catch {}
+  return { status: res.status, json, texto };
+}
+
+/** Como lo manda el formulario: text/plain, sin cookies, desde el sitio. */
+async function desdeLaWeb(endpoint, cuerpo, origen = SITIO) {
+  const res = await fetch(endpoint, {
+    method: "POST",
+    headers: { "content-type": "text/plain;charset=utf-8", origin: origen },
+    body: JSON.stringify(cuerpo),
+  });
+  return res.status;
+}
+
+function cuerpoWa({ pn, from, name, text, wamid }) {
+  return JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "WABA-073",
+        changes: [
+          {
+            field: "messages",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { display_phone_number: "5491100000000", phone_number_id: pn },
+              contacts: [{ profile: { name }, wa_id: from }],
+              messages: [{ from, id: wamid, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: text } }],
+            },
+          },
+        ],
+      },
+    ],
+  });
+}
+async function postWa(cuerpo) {
+  const firma = APP_SECRET ? `sha256=${createHmac("sha256", APP_SECRET).update(cuerpo).digest("hex")}` : undefined;
+  const res = await fetch(`${BASE}/api/webhooks/wa/${VT}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...(firma ? { "x-hub-signature-256": firma } : {}) },
+    body: cuerpo,
+  });
+  return res.status;
+}
+
+const hoyBA = () => new Intl.DateTimeFormat("en-CA", { timeZone: ZONA }).format(new Date());
+function habil(desde) {
+  const d = new Date(`${hoyBA()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() + desde);
+  while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
+  return d.toISOString().slice(0, 10);
+}
+const utc = (fecha, hora) => {
+  const [h, m] = hora.split(":").map(Number);
+  const d = new Date(`${fecha}T00:00:00Z`);
+  d.setUTCHours(h + 3, m);
+  return d.toISOString();
+};
+
+const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
+const refs = [];
+const nombres = [];
+let conectoWa = false;
+let org = "";
+
+try {
+  [{ id: org }] = await sql`select id from organization order by created_at limit 1`;
+  const [duena] = await sql`select u.email from member m join "user" u on u.id = m.user_id where m.organization_id = ${org} order by m.created_at limit 1`;
+  let r = await api("/api/auth/sign-in/email", { method: "POST", body: { email: duena.email, password: PASSWORD } });
+  ok("entra la dueña", r.status === 200, JSON.stringify(r.json));
+
+  // --- Ajustes ---
+  r = await api("/api/leads-web/ajustes");
+  ok("Ajustes → Google Ads existe con la bandera", r.status === 200, String(r.status));
+  const ajustesPrevios = r.json;
+  const endpoint = r.json.endpointWeb;
+  ok("la dirección para la web trae la clave", /\/api\/leads-web\/[\w-]{16,}$/.test(endpoint), endpoint);
+  r = await api("/api/leads-web/ajustes", { method: "PUT", body: { sitios: SITIO, googleActivo: true } });
+  ok("guarda el sitio y publica el archivo", r.status === 200);
+  const nombresConv = Object.fromEntries((await api("/api/leads-web/ajustes")).json.conversiones.map((c) => [c.etapa, c.nombre]));
+  ok("nombres por defecto con las etapas del consultorio", nombresConv.reservo?.endsWith("(CRM)") && nombresConv.recibido?.endsWith("(CRM)"), JSON.stringify(nombresConv));
+
+  // --- La web manda contactos ---
+  const lead = (n, extra = {}) => {
+    const ref = `EZ-${RUN}${n}`;
+    refs.push(ref);
+    return { id: ref, nombre: `Web${n}`, apellido: `Prueba ${RUN}`, canal: "WhatsApp", motivo: "Columna lumbar", boton: "zona:lumbar", ms: 5000, hp: "", ...extra };
+  };
+  const conAnuncio = { origen: "Anuncio Google", keyword: "dolor lumbar especialista", campana: "GL_CONV_Columna_Recoleta" };
+  const A = lead("A", { ...conAnuncio, click_id: `gclid:GCLID-A-${RUN}` });
+  const B = lead("B", { ...conAnuncio, click_id: `gclid:GCLID-B-${RUN}` });
+  const C = lead("C", { canal: "Llamada · '+54 11 3857-9239", ...conAnuncio, click_id: `gclid:GCLID-C-${RUN}` });
+  const D = lead("D", { origen: "Perfil de Empresa (Maps)", campana: "perfil_empresa" });
+  ok("otro sitio no puede mandar", (await desdeLaWeb(endpoint, A, "https://otro.com")) === 403);
+  ok("una clave inventada no existe", (await desdeLaWeb(`${BASE}/api/leads-web/clave-inventada-123456`, A)) === 404);
+  ok("entra el contacto del anuncio", (await desdeLaWeb(endpoint, A)) === 201);
+  ok("el mismo código otra vez no duplica", (await desdeLaWeb(endpoint, A)) === 200);
+  ok("entra el segundo", (await desdeLaWeb(endpoint, B)) === 201);
+  ok("entra el que eligió llamar", (await desdeLaWeb(endpoint, C)) === 201);
+  ok("entra el de Maps (sin clic)", (await desdeLaWeb(endpoint, D)) === 201);
+  const trampa = lead("T", { hp: "http://spam" });
+  ok("la trampa para bots no guarda", (await desdeLaWeb(endpoint, trampa)) === 204);
+  ok("un cuerpo roto se rechaza", (await desdeLaWeb(endpoint, { nombre: "" })) === 422);
+  const filas = await sql`select ref, origen, gclid, canal from lead_web where organization_id = ${org} and ref in ${sql(refs)}`;
+  const por = Object.fromEntries(filas.map((f) => [f.ref, f]));
+  ok("guarda 4 (no el bot)", filas.length === 4, String(filas.length));
+  ok("el del anuncio queda en Google Ads con su gclid", por[A.id]?.origen === "Google Ads" && por[A.id]?.gclid === `GCLID-A-${RUN}`, JSON.stringify(por[A.id]));
+  ok("el de Maps queda en Google Maps (o Google o Página Web si no existe)", ["Google Maps", "Google", "Página Web"].includes(por[D.id]?.origen), JSON.stringify(por[D.id]));
+  ok("la llamada queda como llamada", por[C.id]?.canal === "llamada");
+
+  // --- WhatsApp: los mensajes que abre la web ---
+  let [cred] = await sql`select phone_number_id from meta_credentials where organization_id = ${org} limit 1`;
+  if (!cred) {
+    // Sin número conectado: uno de prueba directo en la base (con la app en
+    // producción el wa-mock no existe). Solo hace falta para enrutar el webhook.
+    const iv = randomBytes(12);
+    const c = createCipheriv("aes-256-gcm", Buffer.from(process.env.ENCRYPTION_KEY, "base64"), iv);
+    const cifrado = Buffer.concat([c.update("tok-073", "utf8"), c.final()]);
+    await sql`insert into meta_credentials (id, organization_id, waba_id, phone_number_id, token_cipher, token_iv, token_tag, status)
+      values (${`mc_073${RUN}`}, ${org}, 'WABA-073', ${`PN-073-${RUN}`}, ${cifrado.toString("base64")}, ${iv.toString("base64")}, ${c.getAuthTag().toString("base64")}, 'connected')`;
+    conectoWa = true;
+    [cred] = await sql`select phone_number_id from meta_credentials where organization_id = ${org} limit 1`;
+  }
+  const pn = cred.phone_number_id;
+  let k = 0;
+  async function escribe(nombre, texto) {
+    k++;
+    nombres.push(nombre);
+    const from = `54911${String(Date.now()).slice(-5)}${k}`;
+    const st = await postWa(cuerpoWa({ pn, from, name: nombre, text: texto, wamid: `wamid.073.${RUN}.${k}` }));
+    const contacto = await hasta(async () => (await sql`select id from contact where organization_id = ${org} and name = ${nombre}`)[0]);
+    return { st, contactId: contacto?.id };
+  }
+  const opDe = async (contactId) => (await sql`select id, estado, origen from oportunidad where contact_id = ${contactId} order by created_at desc limit 1`)[0];
+  const leadDe = async (ref) => (await sql`select * from lead_web where organization_id = ${org} and ref = ${ref}`)[0];
+  const etapasDe = async (ref) =>
+    (await sql`select c.etapa, c.valor_centavos from lead_web_conversion c join lead_web l on l.id = c.lead_web_id where l.ref = ${ref} order by c.created_at`);
+
+  const nA = `Web A ${RUN}`;
+  const wa1 = await escribe(nA, `Hola, soy WebA Prueba ${RUN}, vengo de la página web (ref. ${A.id}). Quiero consultar por un turno en el consultorio del Dr. Azize. Motivo: columna lumbar.`);
+  ok("el webhook entra", wa1.st === 200);
+  const lA = await hasta(async () => {
+    const l = await leadDe(A.id);
+    return l?.contact_id ? l : null;
+  });
+  ok("el chat queda atado por el código", lA?.vinculo === "codigo" && lA?.contact_id === wa1.contactId, JSON.stringify(lA));
+  const opA = await opDe(wa1.contactId);
+  ok("la oportunidad toma el origen Google Ads", opA?.origen === "Google Ads", JSON.stringify(opA));
+  ok("queda Recibido como conversión", (await etapasDe(A.id)).map((e) => e.etapa).join() === "recibido");
+
+  // Sin código: lo encuentra por el nombre del «Hola, soy …».
+  const nB = `Web B ${RUN}`;
+  const wa2 = await escribe(nB, `Hola, soy WebB Prueba ${RUN}, vengo de la página web. Quiero consultar por un turno en el consultorio del Dr. Azize. Motivo: `);
+  const lB = await hasta(async () => {
+    const l = await leadDe(B.id);
+    return l?.contact_id ? l : null;
+  });
+  ok("sin código, lo ata por nombre y hora", lB?.vinculo === "nombre" && lB?.contact_id === wa2.contactId, JSON.stringify(lB));
+
+  // De la web pero sin registro: al menos Página Web.
+  const nE = `Web E ${RUN}`;
+  const wa3 = await escribe(nE, "Hola, soy Alguien Sinregistro, vengo de la página web. Quiero consultar por un turno.");
+  const opE = await hasta(async () => {
+    const o = await opDe(wa3.contactId);
+    return o?.origen ? o : null;
+  });
+  ok("de la web sin registro: origen Página Web", opE?.origen === "Página Web", JSON.stringify(opE));
+
+  // Un chat cualquiera no toca nada.
+  const nF = `Web F ${RUN}`;
+  const wa4 = await escribe(nF, "Hola, quería saber el precio de la consulta");
+  await espera(1500);
+  ok("un chat que no viene de la web queda sin origen", !(await opDe(wa4.contactId))?.origen);
+
+  // --- Las etapas ---
+  r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
+  ok("pasa a Conoce información", r.status === 200, JSON.stringify(r.json));
+  const config = (await api("/api/turnos/configuracion")).json;
+  const prof = config.profesionales.find((p) => p.activo);
+  const tipo = config.tipos.find((t) => !t.profesionales?.length || t.profesionales.includes(prof.id)) ?? config.tipos[0];
+  const dia = habil(5);
+  r = await api("/api/turnos", {
+    method: "POST",
+    body: { contactId: wa1.contactId, nombre: nA, profesionalId: prof.id, tipoId: tipo.id, inicio: utc(dia, "10:00"), forzarHorario: true, sobreturno: true },
+  });
+  ok("la recepción le da turno (Confirmado)", r.status === 201, JSON.stringify(r.json));
+  const turnoA = r.json?.turno;
+  r = await api(`/api/turnos/${turnoA?.id}/estado`, { method: "PATCH", body: { accion: "asistio" } });
+  ok("marca Asistió", r.status === 200, JSON.stringify(r.json));
+  const eA = await etapasDe(A.id);
+  ok(
+    "quedan Recibido, Conoce información, Confirmado y Asiste",
+    eA.map((e) => e.etapa).join() === "recibido,conoce_informacion,reservo,compro",
+    eA.map((e) => e.etapa).join()
+  );
+  const reservo = eA.find((e) => e.etapa === "reservo");
+  const compro = eA.find((e) => e.etapa === "compro");
+  ok("Confirmado lleva el valor de la consulta (si el tipo tiene valor)", reservo && (reservo.valor_centavos === null || reservo.valor_centavos > 0), JSON.stringify(reservo));
+  ok("Asiste lleva el importe (si hay valor)", compro && (compro.valor_centavos === null || compro.valor_centavos > 0), JSON.stringify(compro));
+  r = await api(`/api/turnos/${turnoA?.id}/estado`, { method: "PATCH", body: { accion: "deshacer" } });
+  await api(`/api/turnos/${turnoA?.id}/estado`, { method: "PATCH", body: { accion: "asistio" } });
+  ok("deshacer y volver a marcar no duplica", (await etapasDe(A.id)).filter((e) => e.etapa === "compro").length === 1);
+
+  // --- La llamada: la recepción la elige al cargar el turno ---
+  const nombreC = `WebC Prueba ${RUN}`;
+  nombres.push(nombreC);
+  const idC = (await leadDe(C.id)).id;
+  r = await api(`/api/leads-web/sugeridos?nombre=${encodeURIComponent(nombreC)}`);
+  ok("sugiere la llamada de la web con ese nombre", r.json?.llamadas?.some((l) => l.id === idC), JSON.stringify(r.json));
+  r = await api(`/api/leads-web/sugeridos?nombre=${encodeURIComponent(`Nadie ${RUN}`)}`);
+  ok("con otro nombre no sugiere nada", r.json?.llamadas?.length === 0);
+  r = await api("/api/turnos", {
+    method: "POST",
+    body: { nombre: nombreC, profesionalId: prof.id, tipoId: tipo.id, inicio: utc(dia, "11:00"), forzarHorario: true, sobreturno: true, leadWebId: idC },
+  });
+  ok("carga el turno de la llamada", r.status === 201, JSON.stringify(r.json));
+  const lC = await leadDe(C.id);
+  ok("la llamada queda atada a mano", lC?.vinculo === "manual" && lC?.oportunidad_id === r.json?.turno?.oportunidadId, JSON.stringify(lC));
+  const opC = (await sql`select origen from oportunidad where id = ${r.json?.turno?.oportunidadId}`)[0];
+  ok("el turno de la llamada toma el origen Google Ads", opC?.origen === "Google Ads", JSON.stringify(opC));
+  ok("y quedan Recibido y Confirmado", (await etapasDe(C.id)).map((e) => e.etapa).join() === "recibido,reservo");
+
+  // --- El panel del chat ---
+  r = await api(`/api/leads-web/contacto/${wa1.contactId}`);
+  ok("el panel sabe de dónde llegó", r.json?.lead?.palabraClave === "dolor lumbar especialista" && r.json?.lead?.conClic === true, JSON.stringify(r.json));
+
+  // --- El archivo, como lo lee Google Ads ---
+  const aj = (await api("/api/leads-web/ajustes")).json;
+  const basic = (u, p) => ({ authorization: `Basic ${Buffer.from(`${u}:${p}`).toString("base64")}` });
+  let res = await fetch(aj.archivo);
+  ok("sin usuario y contraseña pide credenciales", res.status === 401 && /Basic/.test(res.headers.get("www-authenticate") ?? ""));
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, "mal") });
+  ok("con la contraseña mal, no", res.status === 401);
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
+  const csv = await res.text();
+  ok("con las de Ajustes, el archivo", res.status === 200 && /text\/csv/.test(res.headers.get("content-type") ?? ""), String(res.status));
+  const lineas = csv.trim().split("\r\n");
+  ok("primera fila: la zona", lineas[0] === `Parameters:TimeZone=${ZONA}`, lineas[0]);
+  ok("segunda: los encabezados de Google", lineas[1] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID", lineas[1]);
+  const deA = lineas.filter((l) => l.startsWith(`GCLID-A-${RUN},`));
+  ok("4 filas del lead A", deA.length === 4, deA.join(" | "));
+  ok("con el nombre de cada conversión", deA.some((l) => l.includes(`,${nombresConv.reservo},`)) && deA.some((l) => l.includes(`,${nombresConv.compro},`)));
+  ok("Order ID con el código y la etapa", deA.some((l) => l.endsWith(`,${A.id}-RESERVO`)));
+  ok("hora de pared, sin zona en la celda", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d,/.test(deA[0] ?? ""), deA[0]);
+  ok("el de Maps (sin clic) no va", !csv.includes(D.id));
+  ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
+
+  // Apagar una etapa la saca del archivo; apagar el archivo, 404.
+  await api("/api/leads-web/ajustes", { method: "PUT", body: { conversiones: { recibido: { activa: false } } } });
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
+  ok("una etapa apagada no sale", !(await res.text()).includes(`,${A.id}-RECIBIDO`));
+  await api("/api/leads-web/ajustes", { method: "PUT", body: { googleActivo: false, conversiones: {} } });
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
+  ok("con el archivo apagado, no hay archivo", res.status === 404);
+  await api("/api/leads-web/ajustes", { method: "PUT", body: { sitios: ajustesPrevios.sitios, googleActivo: ajustesPrevios.googleActivo } });
+} catch (err) {
+  console.log("✗ error:", err);
+  fallas++;
+} finally {
+  const contactos = nombres.length
+    ? (await sql`select id from contact where organization_id = ${org} and name in ${sql(nombres)}`).map((c) => c.id)
+    : [];
+  if (refs.length) await sql`delete from lead_web where organization_id = ${org} and ref in ${sql(refs)}`;
+  if (contactos.length) {
+    const ops = await sql`delete from turno where contact_id in ${sql(contactos)} returning oportunidad_id`;
+    if (ops.length) await sql`delete from oportunidad where id in ${sql(ops.map((o) => o.oportunidad_id))}`;
+    await sql`delete from oportunidad where contact_id in ${sql(contactos)}`;
+    await sql`delete from conversation where contact_id in ${sql(contactos)}`.catch(() => {});
+    await sql`delete from contact where id in ${sql(contactos)}`.catch(() => {});
+  }
+  if (conectoWa) await sql`delete from meta_credentials where organization_id = ${org}`.catch(() => {});
+  await sql.end();
+  console.log(fallas ? `\n${fallas} falla(s)` : "\nTodo verde");
+  process.exit(fallas ? 1 : 0);
+}

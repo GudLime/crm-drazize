@@ -28,6 +28,8 @@ import { despachoActivo } from "@/server/brains/config";
 import { despacharAlCerebro } from "@/server/dispatch/encolar";
 import { programarLector } from "@/server/lector";
 import { registrarInteraccionDelContacto } from "@/server/oportunidades";
+import { leadsWebEnabled } from "@/server/leads-web/flag";
+import { vincularPorMensaje } from "@/server/leads-web/servicio";
 import { registrarSaliente } from "@/server/oportunidad-historial";
 import {
   aCitaDto,
@@ -573,6 +575,23 @@ export async function ingestInboundMessage(input: {
       `[oportunidades] no se registró la interacción de ${contact.id}:`,
       err instanceof Error ? err.message : err
     );
+  }
+
+  // 073 — Si el mensaje lo abrió la web (con su código), el chat queda atado a
+  // ese registro: origen, campaña y las etapas para Google Ads. Contexto: si
+  // falla, el mensaje entra igual.
+  if (leadsWebEnabled()) {
+    try {
+      await vincularPorMensaje({
+        organizationId,
+        contactId: contact.id,
+        conversationId: conversation.id,
+        texto: input.text ?? null,
+        at: waTimestamp,
+      });
+    } catch (err) {
+      console.warn(`[leads-web] no se ató el mensaje de ${contact.id}:`, err instanceof Error ? err.message : err);
+    }
   }
 
   publish(organizationId, {

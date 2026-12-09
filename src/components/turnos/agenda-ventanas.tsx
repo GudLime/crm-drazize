@@ -2,7 +2,7 @@
 
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ElegirContacto, type ContactoElegido } from "@/components/reservas/elegir-contacto";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
@@ -413,6 +413,8 @@ type FormBloqueo = {
   motivo: string;
 };
 
+type LlamadaWeb = { id: string; nombre: string; origen: string | null; motivo: string | null; conClic: boolean; createdAt: string };
+
 export function NuevoEnAgenda({
   borrador,
   zona,
@@ -447,6 +449,29 @@ export function NuevoEnAgenda({
   const [contacto, setContacto] = useState<ContactoElegido | null>(null);
   const [origen, setOrigen] = useState("");
   const [notas, setNotas] = useState("");
+  // 073 — Si llamó desde la web, el turno se ata a ese registro (origen y Google Ads).
+  const [llamadas, setLlamadas] = useState<LlamadaWeb[]>([]);
+  const [llamadaId, setLlamadaId] = useState<string | null>(null);
+  useEffect(() => {
+    setLlamadas([]);
+    setLlamadaId(null);
+    const nombre = contacto?.name?.trim();
+    if (!nombre || nombre.length < 3) return;
+    let vivo = true;
+    void fetch(`/api/leads-web/sugeridos?nombre=${encodeURIComponent(nombre)}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { llamadas: LlamadaWeb[] } | null) => {
+        if (vivo) setLlamadas(d?.llamadas ?? []);
+      })
+      .catch(() => {});
+    return () => {
+      vivo = false;
+    };
+  }, [contacto?.name]);
+  function elegirLlamada(l: LlamadaWeb | null) {
+    setLlamadaId(l?.id ?? null);
+    if (l?.origen && origenes.includes(l.origen)) setOrigen(l.origen);
+  }
   const [sobreturno, setSobreturno] = useState(borrador.sobreturno);
   const [bloqueo, setBloqueo] = useState<FormBloqueo>(() => ({
     profesionalId: soloBloqueo ? "" : borrador.profesionalId,
@@ -481,6 +506,7 @@ export function NuevoEnAgenda({
         inicio: instante(borrador.fecha, borrador.desde, zona),
         notas: notas.trim() || null,
         origen: origen || null,
+        leadWebId: llamadaId,
         forzarHorario: true,
         sobreturno,
         duracionMinutos: rango,
@@ -556,6 +582,33 @@ export function NuevoEnAgenda({
             <Campo label="Paciente">
               <ElegirContacto value={contacto} onChange={setContacto} />
             </Campo>
+            {llamadas.length > 0 && (
+              <fieldset className="space-y-1.5 rounded-md border border-border p-3">
+                <legend className="px-1 text-xs font-medium text-text-2">¿Llamó desde la web?</legend>
+                {llamadas.map((l) => (
+                  <label key={l.id} className="flex items-start gap-2.5 text-sm">
+                    <input
+                      type="radio"
+                      name="llamada-web"
+                      className="mt-0.5 size-4"
+                      checked={llamadaId === l.id}
+                      onChange={() => elegirLlamada(l)}
+                    />
+                    <span>
+                      {l.nombre} · {new Date(l.createdAt).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                      <span className="block text-[12.5px] text-text-3">
+                        {l.conClic ? "Anuncio de Google" : (l.origen ?? "Página web")}
+                        {l.motivo ? ` · ${l.motivo}` : ""}
+                      </span>
+                    </span>
+                  </label>
+                ))}
+                <label className="flex items-center gap-2.5 text-sm">
+                  <input type="radio" name="llamada-web" className="size-4" checked={llamadaId === null} onChange={() => elegirLlamada(null)} />
+                  No, es otra persona
+                </label>
+              </fieldset>
+            )}
             <Campo label="Doctor">
               <Select
                 value={profesionalId}

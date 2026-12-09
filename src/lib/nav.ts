@@ -175,6 +175,7 @@ export function settingsSections({
   reservas = false,
   turnos = false,
   atribucion = false,
+  leadsWeb = false,
   instagram = false,
   messenger = false,
   tiktok = false,
@@ -187,6 +188,8 @@ export function settingsSections({
   turnos?: boolean;
   /** 016 — "Anuncios" existe solo con la bandera ATRIBUCION. */
   atribucion?: boolean;
+  /** 073 — "Google Ads" existe solo con la bandera LEADS_WEB. */
+  leadsWeb?: boolean;
   /** 023 — "Instagram" solo si el canal está encendido con CHANNELS. */
   instagram?: boolean;
   /** 017 — "Messenger", igual. */
@@ -234,6 +237,7 @@ export function settingsSections({
   }
   if (turnos) negocio.unshift({ href: "/settings/turnos", label: "Turnos" });
   if (atribucion) negocio.push({ href: "/settings/ads", label: "Anuncios" });
+  if (leadsWeb) negocio.push({ href: "/settings/google-ads", label: "Google Ads" });
 
   return [
     { title: "Canales", links: canales },

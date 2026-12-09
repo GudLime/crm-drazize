@@ -4,6 +4,7 @@ import { agendaEnabled } from "@/server/agenda/flag";
 import { reservasEnabled } from "@/server/reservas/flag";
 import { turnosEnabled } from "@/server/turnos/flag";
 import { atribucionEnabled } from "@/server/attribution/flag";
+import { leadsWebEnabled } from "@/server/leads-web/flag";
 import { isChannelEnabled } from "@/server/channels/enabled";
 
 // La bandera se lee en cada petición: si esto se resolviera al construir, la
@@ -30,6 +31,7 @@ export default async function SettingsLayout({
           reservas={reservasEnabled()}
           turnos={turnosEnabled()}
           atribucion={atribucionEnabled()}
+          leadsWeb={leadsWebEnabled()}
           instagram={isChannelEnabled("instagram")}
           messenger={isChannelEnabled("messenger")}
           tiktok={isChannelEnabled("tiktok")}

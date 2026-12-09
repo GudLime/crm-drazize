@@ -81,6 +81,9 @@ const prefixes = {
   turnoTipo: "tti",
   turnoBloqueo: "tbl",
   turnoOfrecido: "tof",
+  // 073 — leads de la web
+  leadWeb: "lw",
+  leadWebConversion: "lwc",
 } as const;
 
 export type IdKind = keyof typeof prefixes;

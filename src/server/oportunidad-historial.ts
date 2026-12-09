@@ -141,6 +141,23 @@ export async function registrarCreada(
     estadoHasta: op.estado,
     datos: datos ?? null,
   });
+  await avisarLeadsWeb({ organizationId, oportunidadId: op.id, contactId: op.contactId, etapa: op.estado, at: op.createdAt });
+}
+
+/**
+ * 073 — Si la oportunidad es de un lead de la web, la etapa queda como
+ * conversión para Google Ads. Import dinámico: el módulo de leads lee
+ * oportunidades y no puede formar un ciclo con este. Nunca lanza.
+ */
+async function avisarLeadsWeb(input: { organizationId: string; oportunidadId: string; contactId: string | null; etapa: string; at: Date }) {
+  try {
+    const { leadsWebEnabled } = await import("@/server/leads-web/flag");
+    if (!leadsWebEnabled()) return;
+    const { alCambiarEtapa } = await import("@/server/leads-web/servicio");
+    await alCambiarEtapa(input);
+  } catch (err) {
+    console.warn("[leads-web] aviso de etapa:", err instanceof Error ? err.message : err);
+  }
 }
 
 function segundosEntre(desde: Date, hasta: Date): number {
@@ -244,6 +261,7 @@ export async function cambiarEstadoOportunidad(input: {
           ? { tipo: "agente" }
           : { tipo: "sistema" },
   });
+  await avisarLeadsWeb({ organizationId: input.organizationId, oportunidadId: fila.id, contactId: fila.contactId, etapa: input.destino, at });
   return fila;
 }
 
