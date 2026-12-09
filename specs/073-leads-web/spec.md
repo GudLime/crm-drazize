@@ -33,7 +33,13 @@ planilla «LEADS WEB» y su carga de conversiones offline.
   primera fila son los encabezados (la conexión HTTPS nueva de Google no acepta
   «Parameters:TimeZone»), la hora con la zona adentro («2026-12-09 19:30:00-03:00»), Order ID `<código>-<ETAPA>` para el dedup de
   Google. Solo leads con gclid y clic de los últimos 90 días. Google Ads lo lee
-  una vez por día (Cargas → Programaciones, fuente HTTPS).
+  una vez por día (Cargas → Programaciones, fuente HTTPS). Los montos van sin
+  decimales cuando son enteros (100000).
+- **Fila de ejemplo.** La conexión HTTPS nueva de Google Ads no deja seguir si
+  el archivo no tiene al menos una fila. Ajustes → Google Ads tiene «Fila de
+  ejemplo para configurar la conexión» (apagado por defecto, migración 0083):
+  prendido, suma al final `TEST_CONFIGURACION_GUDLIME,Confirmado (CRM),<ayer a
+  las 12:00:00-03:00>,100000,ARS,TEST-CONFIG-1`. No se guarda como conversión.
 
 ## Decisiones (9/12/2026)
 

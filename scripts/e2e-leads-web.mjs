@@ -341,6 +341,22 @@ try {
   ok("el de Maps (sin clic) no va", !csv.includes(D.id));
   ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
 
+  // La fila de ejemplo para configurar la conexión: al final, ayer a las 12, sin guardarse.
+  const antes = (await sql`select count(*)::int as n from lead_web_conversion where organization_id = ${org}`)[0].n;
+  await api("/api/leads-web/ajustes", { method: "PUT", body: { filaEjemplo: true } });
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
+  const conEjemplo = (await res.text()).trim().split("\r\n");
+  const ayer = new Intl.DateTimeFormat("en-CA", { timeZone: ZONA }).format(new Date(Date.now() - 86_400_000));
+  ok(
+    "la fila de ejemplo va al final con el formato pedido",
+    conEjemplo.at(-1) === `TEST_CONFIGURACION_GUDLIME,${nombresConv.reservo},${ayer} 12:00:00-03:00,100000,ARS,TEST-CONFIG-1`,
+    conEjemplo.at(-1)
+  );
+  ok("y no se guarda como conversión", (await sql`select count(*)::int as n from lead_web_conversion where organization_id = ${org}`)[0].n === antes);
+  await api("/api/leads-web/ajustes", { method: "PUT", body: { filaEjemplo: false } });
+  res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
+  ok("apagada, no sale", !(await res.text()).includes("TEST_CONFIGURACION_GUDLIME"));
+
   // Apagar una etapa la saca del archivo; apagar el archivo, 404.
   await api("/api/leads-web/ajustes", { method: "PUT", body: { conversiones: { recibido: { activa: false } } } });
   res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });

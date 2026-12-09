@@ -32,6 +32,8 @@ export const leadWebAjustes = pgTable("lead_web_ajustes", {
   /** `{"reservo": {"nombre": "Turno confirmado (CRM)", "activa": true}}` — vacío = los nombres por defecto. */
   conversiones: jsonb("conversiones").$type<Record<string, { nombre?: string; activa?: boolean }>>().notNull().default({}),
   moneda: text("moneda").notNull().default("ARS"),
+  /** Suma una fila de prueba al archivo mientras se configura la conexión en Google Ads (pide al menos una fila). */
+  filaEjemplo: boolean("fila_ejemplo").notNull().default(false),
   updatedAt: timestamp("updated_at").notNull().defaultNow(),
 });
 

@@ -8,6 +8,7 @@ import {
   canalDeLaWeb,
   conversionesConfiguradas,
   elegirLead,
+  filaDeEjemplo,
   motivoDelMensaje,
   ETAPAS_GOOGLE,
   identificadorDeClic,
@@ -104,6 +105,7 @@ export async function guardarAjustes(
     googleActivo?: boolean;
     conversiones?: Record<string, { nombre?: string; activa?: boolean }>;
     moneda?: string;
+    filaEjemplo?: boolean;
     renovarClaveGoogle?: boolean;
   }
 ): Promise<void> {
@@ -115,6 +117,7 @@ export async function guardarAjustes(
       ...(input.googleActivo !== undefined ? { googleActivo: input.googleActivo } : {}),
       ...(input.conversiones !== undefined ? { conversiones: input.conversiones } : {}),
       ...(input.moneda !== undefined ? { moneda: input.moneda.toUpperCase() } : {}),
+      ...(input.filaEjemplo !== undefined ? { filaEjemplo: input.filaEjemplo } : {}),
       ...(input.renovarClaveGoogle ? { googleClave: encryptSecret(aleatorio(18)) } : {}),
       updatedAt: new Date(),
     })
@@ -519,7 +522,10 @@ export async function filasParaGoogle(organizationId: string, ahora = new Date()
       orderId: orderIdDe(l.ref, c.etapa),
     });
   }
-  return { filas, zona: aj?.zona ?? ZONA_POR_DEFECTO };
+  const zona = aj?.zona ?? ZONA_POR_DEFECTO;
+  // Mientras se configura la conexión en Google Ads: una fila de prueba al final (no se guarda).
+  if (ajustes.filaEjemplo) filas.push(filaDeEjemplo(conversiones.reservo.nombre, zona, ahora));
+  return { filas, zona };
 }
 
 /* ------------------------------------------------------------------

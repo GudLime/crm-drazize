@@ -25,6 +25,7 @@ type Datos = {
   usuario: string;
   contrasena: string;
   moneda: string;
+  filaEjemplo: boolean;
   conversiones: Conversion[];
   ultimas: Ultima[];
   resumen: { ultimos30: number; vinculados: number; conClic: number };
@@ -174,6 +175,21 @@ export function GoogleAdsClient() {
           >
             Cambiar la contraseña
           </Button>
+          <div className="flex items-start justify-between gap-4 rounded-md border border-border p-3">
+            <div className="space-y-0.5">
+              <span className="block text-sm font-medium">Fila de ejemplo para configurar la conexión</span>
+              <span className="block text-[12.5px] text-text-3">
+                Google Ads no deja crear la conexión si el archivo no tiene al menos una fila. Prendido, suma al final una fila
+                de prueba (TEST_CONFIGURACION_GUDLIME, ayer a las 12) que no es una conversión real. Apagalo cuando termines.
+              </span>
+            </div>
+            <Switch
+              checked={datos.filaEjemplo}
+              onCheckedChange={(v) => void guardar({ filaEjemplo: v }, v ? "Fila de ejemplo prendida" : "Fila de ejemplo apagada")}
+              label="Fila de ejemplo para configurar la conexión"
+              disabled={guardando}
+            />
+          </div>
         </CardContent>
       </Card>
 
