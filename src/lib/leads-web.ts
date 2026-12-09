@@ -233,13 +233,39 @@ export function csvDeConversiones(filas: readonly FilaConversion[], zona: string
         celda(f.gclid),
         celda(f.nombre),
         horaConZona(f.ocurrioAt, zona),
-        f.valorCentavos === null ? "" : (f.valorCentavos / 100).toFixed(2),
+        f.valorCentavos === null ? "" : montoParaGoogle(f.valorCentavos),
         f.valorCentavos === null ? "" : f.moneda,
         celda(f.orderId),
       ].join(",")
     );
   }
   return lineas.join("\r\n") + "\r\n";
+}
+
+/** 120000 si es entero, 1234.50 si tiene centavos. */
+function montoParaGoogle(centavos: number): string {
+  return centavos % 100 === 0 ? String(centavos / 100) : (centavos / 100).toFixed(2);
+}
+
+/**
+ * La fila de prueba para configurar la conexión HTTPS de Google Ads, que no
+ * deja seguir sin al menos una fila: ayer a las 12 en la zona del negocio (una
+ * fecha válida y no futura). No es una conversión: no se guarda.
+ */
+export function filaDeEjemplo(nombreConversion: string, zona: string, ahora = new Date()): FilaConversion {
+  const [y, m, d] = horaDePared(new Date(ahora.getTime() - 86_400_000), zona).slice(0, 10).split("-").map(Number);
+  const desfasaje = desfasajeDeZona(ahora, zona);
+  const signo = desfasaje.startsWith("-") ? -1 : 1;
+  const [hh, mm] = desfasaje.slice(1).split(":").map(Number);
+  const minutos = signo * ((hh ?? 0) * 60 + (mm ?? 0));
+  return {
+    gclid: "TEST_CONFIGURACION_GUDLIME",
+    nombre: nombreConversion,
+    ocurrioAt: new Date(Date.UTC(y!, m! - 1, d!, 12, 0, 0) - minutos * 60_000),
+    valorCentavos: 10_000_000,
+    moneda: "ARS",
+    orderId: "TEST-CONFIG-1",
+  };
 }
 
 /** El Order ID de una etapa: el código del lead y la etapa. Google deduplica con esto. */

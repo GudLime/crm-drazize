@@ -28,6 +28,7 @@ export const GET = withAdmin(async (session) => {
     usuario: a.googleUsuario,
     contrasena: claveGoogle(a),
     moneda: a.moneda,
+    filaEjemplo: a.filaEjemplo,
     conversiones: ETAPAS_GOOGLE.map((etapa) => ({ etapa, ...conversiones[etapa] })),
     ultimas: await ultimasConversiones(session.organizationId),
     resumen: await resumenLeads(session.organizationId),
@@ -41,6 +42,7 @@ const putSchema = z.object({
   conversiones: z
     .record(z.string(), z.object({ nombre: z.string().trim().max(100).optional(), activa: z.boolean().optional() }))
     .optional(),
+  filaEjemplo: z.boolean().optional(),
   renovarClaveGoogle: z.boolean().optional(),
 });
 

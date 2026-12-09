@@ -5,6 +5,7 @@ import {
   csvDeConversiones,
   horaDePared,
   desfasajeDeZona,
+  filaDeEjemplo,
   elegirLead,
   identificadorDeClic,
   motivoDelMensaje,
@@ -98,7 +99,7 @@ describe("conversiones", () => {
     );
     const lineas = csv.trim().split("\r\n");
     expect(lineas[0]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID");
-    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000.00,ARS,AZ-R3CA5E-RESERVO");
+    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000,ARS,AZ-R3CA5E-RESERVO");
     expect(lineas[2]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00-03:00,,,AZ-X-RECIBIDO');
     expect(csv).not.toContain("Parameters");
   });
@@ -154,5 +155,20 @@ describe("sin código: el registro por el nombre", () => {
   it("el desfasaje de Buenos Aires", () => {
     expect(desfasajeDeZona(at, "America/Argentina/Buenos_Aires")).toBe("-03:00");
     expect(desfasajeDeZona(at, "UTC")).toBe("+00:00");
+  });
+});
+
+describe("fila de ejemplo para configurar la conexión", () => {
+  it("ayer a las 12 en Buenos Aires, con el formato exacto", () => {
+    const ahora = new Date("2026-12-09T23:10:00Z"); // 20:10 en Buenos Aires
+    const f = filaDeEjemplo("Confirmado (CRM)", "America/Argentina/Buenos_Aires", ahora);
+    const csv = csvDeConversiones([f], "America/Argentina/Buenos_Aires").trim().split("\r\n");
+    expect(csv[1]).toBe("TEST_CONFIGURACION_GUDLIME,Confirmado (CRM),2026-12-08 12:00:00-03:00,100000,ARS,TEST-CONFIG-1");
+  });
+
+  it("de madrugada en Buenos Aires (ya otro día en UTC) sigue siendo ayer de acá", () => {
+    const ahora = new Date("2026-12-10T02:30:00Z"); // 23:30 del 9 en Buenos Aires
+    const f = filaDeEjemplo("Confirmado (CRM)", "America/Argentina/Buenos_Aires", ahora);
+    expect(csvDeConversiones([f], "America/Argentina/Buenos_Aires")).toContain(",2026-12-08 12:00:00-03:00,");
   });
 });
