@@ -1,0 +1,555 @@
+import { randomBytes } from "node:crypto";
+import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { getDb, schema } from "@/lib/db";
+import { newId } from "@/lib/db/ids";
+import { scoped } from "@/lib/db/tenant";
+import { decryptSecret, encryptSecret } from "@/lib/crypto";
+import {
+  canalDeLaWeb,
+  conversionesConfiguradas,
+  ETAPAS_GOOGLE,
+  identificadorDeClic,
+  nombreDelMensaje,
+  normalizar,
+  orderIdDe,
+  origenesCandidatos,
+  refDelMensaje,
+  VIGENCIA_CLIC_DIAS,
+  vieneDeLaWeb,
+  type FilaConversion,
+  type LeadWebEntrante,
+} from "@/lib/leads-web";
+import { honorarioCon } from "@/lib/turnos";
+import { ESTADOS_ABIERTOS_LISTA, type EstadoOportunidad } from "@/lib/ventas";
+import { nombreEstado } from "@/lib/vocabulario";
+import { listarOrigenes } from "@/server/origenes";
+import { vocabulario } from "@/server/vocabulario";
+
+/**
+ * 073 — Leads de la web: entran desde el sitio, se atan al chat (o al turno
+ * que carga la recepción) y dejan una conversión por etapa. Todo lo que se
+ * llama desde la ingesta o desde un cambio de etapa es best-effort: nunca
+ * frena un mensaje ni un movimiento del embudo.
+ */
+
+const DIA = 86_400_000;
+/** Cuánto puede tardar la persona en mandar el mensaje que le abrió la web. */
+const VENTANA_NOMBRE_MS = 6 * 3_600_000;
+const ZONA_POR_DEFECTO = "America/Argentina/Buenos_Aires";
+
+type FilaLead = typeof schema.leadWeb.$inferSelect;
+type FilaAjustes = typeof schema.leadWebAjustes.$inferSelect;
+
+/* ------------------------------------------------------------------
+ * Ajustes
+ * ------------------------------------------------------------------ */
+
+function aleatorio(bytes: number): string {
+  return randomBytes(bytes).toString("base64url");
+}
+
+/** La fila de ajustes; la primera vez se crea con clave, usuario y contraseña nuevos. */
+export async function ajustesDe(organizationId: string): Promise<FilaAjustes> {
+  const db = getDb();
+  const [fila] = await db
+    .select()
+    .from(schema.leadWebAjustes)
+    .where(eq(schema.leadWebAjustes.organizationId, organizationId))
+    .limit(1);
+  if (fila) return fila;
+  await db
+    .insert(schema.leadWebAjustes)
+    .values({
+      organizationId,
+      clave: aleatorio(18),
+      googleUsuario: `google-${aleatorio(4).toLowerCase()}`,
+      googleClave: encryptSecret(aleatorio(18)),
+    })
+    .onConflictDoNothing();
+  const [creada] = await db
+    .select()
+    .from(schema.leadWebAjustes)
+    .where(eq(schema.leadWebAjustes.organizationId, organizationId))
+    .limit(1);
+  return creada!;
+}
+
+export async function organizacionDeClave(clave: string): Promise<FilaAjustes | null> {
+  const [fila] = await getDb()
+    .select()
+    .from(schema.leadWebAjustes)
+    .where(eq(schema.leadWebAjustes.clave, clave))
+    .limit(1);
+  return fila ?? null;
+}
+
+export function sitiosPermitidos(a: Pick<FilaAjustes, "sitios">): string[] {
+  return a.sitios
+    .split(/[\s,]+/)
+    .map((s) => s.trim().replace(/\/+$/, "").toLowerCase())
+    .filter(Boolean);
+}
+
+export function claveGoogle(a: FilaAjustes): string {
+  return decryptSecret(a.googleClave);
+}
+
+export async function guardarAjustes(
+  organizationId: string,
+  input: {
+    sitios?: string;
+    googleActivo?: boolean;
+    conversiones?: Record<string, { nombre?: string; activa?: boolean }>;
+    moneda?: string;
+    renovarClaveGoogle?: boolean;
+  }
+): Promise<void> {
+  await ajustesDe(organizationId);
+  await getDb()
+    .update(schema.leadWebAjustes)
+    .set({
+      ...(input.sitios !== undefined ? { sitios: input.sitios } : {}),
+      ...(input.googleActivo !== undefined ? { googleActivo: input.googleActivo } : {}),
+      ...(input.conversiones !== undefined ? { conversiones: input.conversiones } : {}),
+      ...(input.moneda !== undefined ? { moneda: input.moneda.toUpperCase() } : {}),
+      ...(input.renovarClaveGoogle ? { googleClave: encryptSecret(aleatorio(18)) } : {}),
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.leadWebAjustes.organizationId, organizationId));
+}
+
+export async function conversionesDe(organizationId: string, a?: FilaAjustes) {
+  const ajustes = a ?? (await ajustesDe(organizationId));
+  const voc = await vocabulario();
+  return conversionesConfiguradas(ajustes.conversiones, (e) => nombreEstado(voc, e));
+}
+
+/* ------------------------------------------------------------------
+ * Entrada desde la web
+ * ------------------------------------------------------------------ */
+
+/** El origen del CRM que le toca: el primer candidato que exista en Ajustes → Orígenes. */
+async function origenDelCrm(organizationId: string, origenWeb: string | null, hayClic: boolean): Promise<string | null> {
+  const existentes = new Map((await listarOrigenes(organizationId)).map((o) => [normalizar(o.nombre), o.nombre]));
+  for (const c of origenesCandidatos(origenWeb, hayClic)) {
+    const real = existentes.get(normalizar(c));
+    if (real) return real;
+  }
+  return null;
+}
+
+/**
+ * Guarda lo que manda el sitio. Idempotente por el código: la web usa el mismo
+ * para la misma persona en la sesión (si escribe y después llama), así que un
+ * segundo envío solo completa lo que faltaba.
+ */
+export async function registrarLeadWeb(organizationId: string, d: LeadWebEntrante): Promise<"nuevo" | "repetido"> {
+  const db = getDb();
+  const ref = d.id.trim().toUpperCase();
+  const clic = identificadorDeClic(d.click_id);
+  const hayClic = Boolean(clic.gclid || clic.gbraid || clic.wbraid);
+  const origenWeb = d.origen?.trim() || null;
+  const vacioANull = (v: string | undefined) => (v?.trim() ? v.trim() : null);
+  const fila = {
+    nombre: d.nombre.trim(),
+    apellido: (d.apellido ?? "").trim(),
+    canal: canalDeLaWeb(d.canal),
+    origenWeb,
+    origen: await origenDelCrm(organizationId, origenWeb, hayClic),
+    boton: vacioANull(d.boton),
+    motivo: vacioANull(d.motivo),
+    ...clic,
+    campana: vacioANull(d.campana),
+    palabraClave: vacioANull(d.keyword),
+    gaCid: vacioANull(d.ga_cid),
+  };
+  const insertada = await db
+    .insert(schema.leadWeb)
+    .values({ id: newId("leadWeb"), organizationId, ref, ...fila })
+    .onConflictDoNothing({ target: [schema.leadWeb.organizationId, schema.leadWeb.ref] })
+    .returning({ id: schema.leadWeb.id });
+  return insertada[0] ? "nuevo" : "repetido";
+}
+
+/* ------------------------------------------------------------------
+ * Vínculo con el chat o con el turno
+ * ------------------------------------------------------------------ */
+
+async function oportunidadAbiertaDe(organizationId: string, contactId: string) {
+  const [op] = await getDb()
+    .select()
+    .from(schema.oportunidad)
+    .where(
+      scoped(
+        schema.oportunidad.organizationId,
+        organizationId,
+        eq(schema.oportunidad.contactId, contactId),
+        inArray(schema.oportunidad.estado, [...ESTADOS_ABIERTOS_LISTA])
+      )
+    )
+    .orderBy(desc(schema.oportunidad.updatedAt))
+    .limit(1);
+  return op ?? null;
+}
+
+/**
+ * Ata el lead al contacto (y a su oportunidad abierta, si tiene): la
+ * oportunidad toma el origen si no tenía, y se guardan Recibido y la etapa en
+ * la que esté.
+ */
+async function vincular(
+  organizationId: string,
+  lead: FilaLead,
+  destino: { contactId: string; conversationId?: string | null; oportunidadId?: string | null },
+  vinculo: "codigo" | "nombre" | "manual",
+  at: Date
+): Promise<void> {
+  const db = getDb();
+  const op = destino.oportunidadId
+    ? ((await db
+        .select()
+        .from(schema.oportunidad)
+        .where(scoped(schema.oportunidad.organizationId, organizationId, eq(schema.oportunidad.id, destino.oportunidadId)))
+        .limit(1))[0] ?? null)
+    : await oportunidadAbiertaDe(organizationId, destino.contactId);
+  await db
+    .update(schema.leadWeb)
+    .set({
+      contactId: destino.contactId,
+      conversationId: destino.conversationId ?? lead.conversationId,
+      oportunidadId: op?.id ?? null,
+      vinculo,
+      vinculadoAt: at,
+      updatedAt: new Date(),
+    })
+    .where(eq(schema.leadWeb.id, lead.id));
+  if (!op) return;
+  if (lead.origen && !op.origen) {
+    await db.update(schema.oportunidad).set({ origen: lead.origen }).where(eq(schema.oportunidad.id, op.id));
+  }
+  const vinculado = { ...lead, oportunidadId: op.id };
+  await guardarConversion(organizationId, vinculado, "recibido", at);
+  if (op.estado !== "recibido") await guardarConversion(organizationId, vinculado, op.estado as EstadoOportunidad, at);
+}
+
+async function leadPorRef(organizationId: string, ref: string): Promise<FilaLead | null> {
+  const [l] = await getDb()
+    .select()
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, eq(schema.leadWeb.ref, ref)))
+    .limit(1);
+  return l ?? null;
+}
+
+/**
+ * Lo llama la ingesta con cada mensaje que entra. Busca el código de la web;
+ * si la persona lo borró, el nombre del «Hola, soy …» entre los leads de
+ * WhatsApp de las últimas horas. Si el mensaje es de la web pero no aparece
+ * el lead, al menos marca el origen «Página Web».
+ */
+export async function vincularPorMensaje(input: {
+  organizationId: string;
+  contactId: string;
+  conversationId: string;
+  texto: string | null;
+  at: Date;
+}): Promise<"codigo" | "nombre" | "web" | null> {
+  const { organizationId, contactId, conversationId, texto, at } = input;
+  if (!texto) return null;
+  const ref = refDelMensaje(texto);
+  const deLaWeb = vieneDeLaWeb(texto);
+  if (!ref && !deLaWeb) return null;
+
+  if (ref) {
+    const lead = await leadPorRef(organizationId, ref);
+    if (lead && !lead.contactId) {
+      await vincular(organizationId, lead, { contactId, conversationId }, "codigo", at);
+      return "codigo";
+    }
+    if (lead) return null; // ya estaba atado: el mismo mensaje reenviado o un segundo chat
+  }
+
+  const nombre = nombreDelMensaje(texto);
+  if (nombre) {
+    const candidatos = await getDb()
+      .select()
+      .from(schema.leadWeb)
+      .where(
+        scoped(
+          schema.leadWeb.organizationId,
+          organizationId,
+          eq(schema.leadWeb.canal, "whatsapp"),
+          isNull(schema.leadWeb.contactId),
+          gte(schema.leadWeb.createdAt, new Date(at.getTime() - VENTANA_NOMBRE_MS)),
+          lte(schema.leadWeb.createdAt, new Date(at.getTime() + 60_000))
+        )
+      )
+      .orderBy(desc(schema.leadWeb.createdAt));
+    const lead = candidatos.find((c) => normalizar(`${c.nombre} ${c.apellido}`) === nombre);
+    if (lead) {
+      await vincular(organizationId, lead, { contactId, conversationId }, "nombre", at);
+      return "nombre";
+    }
+  }
+
+  // Vino de la web pero no hay registro (bloqueador, la web sin conexión...).
+  const op = await oportunidadAbiertaDe(organizationId, contactId);
+  if (op && !op.origen) {
+    const origen = await origenDelCrm(organizationId, "Directo", false);
+    if (origen) await getDb().update(schema.oportunidad).set({ origen }).where(eq(schema.oportunidad.id, op.id));
+  }
+  return "web";
+}
+
+/** La recepción eligió, al cargar un turno, la llamada de la web que le corresponde. */
+export async function vincularManual(input: {
+  organizationId: string;
+  leadWebId: string;
+  contactId: string;
+  oportunidadId: string;
+}): Promise<boolean> {
+  const [lead] = await getDb()
+    .select()
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, input.organizationId, eq(schema.leadWeb.id, input.leadWebId)))
+    .limit(1);
+  if (!lead || lead.contactId) return false;
+  await vincular(input.organizationId, lead, { contactId: input.contactId, oportunidadId: input.oportunidadId }, "manual", new Date());
+  return true;
+}
+
+/** Las personas que eligieron llamar desde la web y todavía no tienen turno, con ese nombre. */
+export async function llamadasSugeridas(organizationId: string, nombre: string, ahora = new Date()) {
+  const buscado = normalizar(nombre);
+  if (buscado.length < 3) return [];
+  const filas = await getDb()
+    .select()
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.canal, "llamada"),
+        isNull(schema.leadWeb.contactId),
+        gte(schema.leadWeb.createdAt, new Date(ahora.getTime() - 14 * DIA))
+      )
+    )
+    .orderBy(desc(schema.leadWeb.createdAt))
+    .limit(200);
+  const palabras = buscado.split(" ");
+  return filas
+    .filter((f) => {
+      const completo = normalizar(`${f.nombre} ${f.apellido}`);
+      return completo === buscado || palabras.every((p) => completo.includes(p));
+    })
+    .slice(0, 5)
+    .map(aDto);
+}
+
+/* ------------------------------------------------------------------
+ * Conversiones
+ * ------------------------------------------------------------------ */
+
+async function valorDe(organizationId: string, oportunidadId: string | null, etapa: EstadoOportunidad): Promise<number | null> {
+  if (!oportunidadId || (etapa !== "reservo" && etapa !== "compro")) return null;
+  const db = getDb();
+  const [t] = await db
+    .select()
+    .from(schema.turno)
+    .where(scoped(schema.turno.organizationId, organizationId, eq(schema.turno.oportunidadId, oportunidadId)))
+    .limit(1);
+  if (!t) return null;
+  if (etapa === "compro" && t.importeCentavos) return t.importeCentavos;
+  const [tipo] = t.tipoId
+    ? await db
+        .select()
+        .from(schema.turnoTipo)
+        .where(scoped(schema.turnoTipo.organizationId, organizationId, eq(schema.turnoTipo.id, t.tipoId)))
+        .limit(1)
+    : [];
+  return tipo ? honorarioCon(tipo, t.profesionalId) : null;
+}
+
+async function guardarConversion(organizationId: string, lead: FilaLead, etapa: EstadoOportunidad, at: Date): Promise<void> {
+  if (!ETAPAS_GOOGLE.includes(etapa)) return;
+  await getDb()
+    .insert(schema.leadWebConversion)
+    .values({
+      id: newId("leadWebConversion"),
+      organizationId,
+      leadWebId: lead.id,
+      oportunidadId: lead.oportunidadId,
+      etapa,
+      ocurrioAt: at,
+      valorCentavos: await valorDe(organizationId, lead.oportunidadId, etapa),
+    })
+    .onConflictDoNothing({
+      target: [schema.leadWebConversion.organizationId, schema.leadWebConversion.leadWebId, schema.leadWebConversion.etapa],
+    });
+}
+
+/**
+ * Lo llama cada cambio de etapa (y cada oportunidad que nace). Si la
+ * oportunidad es de un lead de la web, guarda la etapa. Si el lead estaba
+ * atado solo al contacto (escribió antes de que existiera la oportunidad), lo
+ * ata ahora. Nunca lanza.
+ */
+export async function alCambiarEtapa(input: {
+  organizationId: string;
+  oportunidadId: string;
+  contactId: string | null;
+  etapa: string;
+  at: Date;
+}): Promise<void> {
+  try {
+    if (!ETAPAS_GOOGLE.includes(input.etapa as EstadoOportunidad)) return;
+    const db = getDb();
+    const desde = new Date(input.at.getTime() - VIGENCIA_CLIC_DIAS * DIA);
+    const [lead] = await db
+      .select()
+      .from(schema.leadWeb)
+      .where(
+        scoped(
+          schema.leadWeb.organizationId,
+          input.organizationId,
+          input.contactId
+            ? or(
+                eq(schema.leadWeb.oportunidadId, input.oportunidadId),
+                and(eq(schema.leadWeb.contactId, input.contactId), isNull(schema.leadWeb.oportunidadId), gte(schema.leadWeb.createdAt, desde))
+              )
+            : eq(schema.leadWeb.oportunidadId, input.oportunidadId)
+        )
+      )
+      .orderBy(desc(schema.leadWeb.createdAt))
+      .limit(1);
+    if (!lead) return;
+    if (!lead.oportunidadId) {
+      await db.update(schema.leadWeb).set({ oportunidadId: input.oportunidadId, updatedAt: new Date() }).where(eq(schema.leadWeb.id, lead.id));
+      await guardarConversion(input.organizationId, { ...lead, oportunidadId: input.oportunidadId }, "recibido", input.at);
+    }
+    await guardarConversion(input.organizationId, { ...lead, oportunidadId: input.oportunidadId }, input.etapa as EstadoOportunidad, input.at);
+  } catch (err) {
+    console.warn("[leads-web] no se guardó la conversión:", err instanceof Error ? err.message : err);
+  }
+}
+
+/** Las filas del archivo para Google Ads: solo leads con gclid y clic de los últimos 90 días. */
+export async function filasParaGoogle(organizationId: string, ahora = new Date()): Promise<{ filas: FilaConversion[]; zona: string }> {
+  const db = getDb();
+  const ajustes = await ajustesDe(organizationId);
+  const conversiones = await conversionesDe(organizationId, ajustes);
+  const desde = new Date(ahora.getTime() - VIGENCIA_CLIC_DIAS * DIA);
+  const rows = await db
+    .select({ c: schema.leadWebConversion, l: schema.leadWeb })
+    .from(schema.leadWebConversion)
+    .innerJoin(schema.leadWeb, eq(schema.leadWeb.id, schema.leadWebConversion.leadWebId))
+    .where(scoped(schema.leadWebConversion.organizationId, organizationId, gte(schema.leadWeb.createdAt, desde)))
+    .orderBy(schema.leadWebConversion.ocurrioAt);
+  const [aj] = await db
+    .select({ zona: schema.turnoAjustes.zonaHoraria })
+    .from(schema.turnoAjustes)
+    .where(eq(schema.turnoAjustes.organizationId, organizationId))
+    .limit(1);
+  const filas: FilaConversion[] = [];
+  for (const { c, l } of rows) {
+    const conf = conversiones[c.etapa as EstadoOportunidad];
+    if (!conf?.activa || !l.gclid) continue;
+    filas.push({
+      gclid: l.gclid,
+      nombre: conf.nombre,
+      ocurrioAt: c.ocurrioAt,
+      valorCentavos: c.valorCentavos,
+      moneda: ajustes.moneda,
+      orderId: orderIdDe(l.ref, c.etapa),
+    });
+  }
+  return { filas, zona: aj?.zona ?? ZONA_POR_DEFECTO };
+}
+
+/* ------------------------------------------------------------------
+ * Para las pantallas
+ * ------------------------------------------------------------------ */
+
+export type LeadWebDto = {
+  id: string;
+  ref: string;
+  nombre: string;
+  canal: "whatsapp" | "llamada";
+  origenWeb: string | null;
+  origen: string | null;
+  boton: string | null;
+  motivo: string | null;
+  campana: string | null;
+  palabraClave: string | null;
+  conClic: boolean;
+  vinculo: string | null;
+  createdAt: string;
+};
+
+function aDto(l: FilaLead): LeadWebDto {
+  return {
+    id: l.id,
+    ref: l.ref,
+    nombre: `${l.nombre} ${l.apellido}`.trim(),
+    canal: l.canal,
+    origenWeb: l.origenWeb,
+    origen: l.origen,
+    boton: l.boton,
+    motivo: l.motivo,
+    campana: l.campana,
+    palabraClave: l.palabraClave,
+    conClic: Boolean(l.gclid || l.gbraid || l.wbraid),
+    vinculo: l.vinculo,
+    createdAt: l.createdAt.toISOString(),
+  };
+}
+
+/** El lead de la web del contacto (el más nuevo), con las etapas que ya se le pasaron a Google. */
+export async function leadDelContacto(organizationId: string, contactId: string) {
+  const db = getDb();
+  const [l] = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, eq(schema.leadWeb.contactId, contactId)))
+    .orderBy(desc(schema.leadWeb.createdAt))
+    .limit(1);
+  if (!l) return null;
+  const etapas = await db
+    .select({ etapa: schema.leadWebConversion.etapa })
+    .from(schema.leadWebConversion)
+    .where(scoped(schema.leadWebConversion.organizationId, organizationId, eq(schema.leadWebConversion.leadWebId, l.id)));
+  return { ...aDto(l), etapas: etapas.map((e) => e.etapa) };
+}
+
+/** Las últimas conversiones, para Ajustes → Google Ads. */
+export async function ultimasConversiones(organizationId: string, limite = 15) {
+  const voc = await vocabulario();
+  const rows = await getDb()
+    .select({ c: schema.leadWebConversion, l: schema.leadWeb })
+    .from(schema.leadWebConversion)
+    .innerJoin(schema.leadWeb, eq(schema.leadWeb.id, schema.leadWebConversion.leadWebId))
+    .where(scoped(schema.leadWebConversion.organizationId, organizationId))
+    .orderBy(desc(schema.leadWebConversion.ocurrioAt))
+    .limit(limite);
+  return rows.map(({ c, l }) => ({
+    ref: l.ref,
+    nombre: `${l.nombre} ${l.apellido}`.trim(),
+    etapa: nombreEstado(voc, c.etapa),
+    ocurrioAt: c.ocurrioAt.toISOString(),
+    valorCentavos: c.valorCentavos,
+    conClic: Boolean(l.gclid),
+  }));
+}
+
+export async function resumenLeads(organizationId: string) {
+  const db = getDb();
+  const filas = await db
+    .select({ contactId: schema.leadWeb.contactId, gclid: schema.leadWeb.gclid })
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, gte(schema.leadWeb.createdAt, new Date(Date.now() - 30 * DIA))));
+  return {
+    ultimos30: filas.length,
+    vinculados: filas.filter((f) => f.contactId).length,
+    conClic: filas.filter((f) => f.gclid).length,
+  };
+}

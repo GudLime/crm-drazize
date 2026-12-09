@@ -25,6 +25,7 @@ import type {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
+import { OrigenWeb } from "@/components/origen-web";
 import { Button } from "@/components/ui/button";
 import { Switch } from "@/components/ui/switch";
 import { Textarea } from "@/components/ui/textarea";
@@ -304,7 +305,9 @@ export function ContactPanel({
               <SeccionPlegable titulo="Origen" resumen="Llegó por un anuncio">
                 <AnuncioOrigen anuncio={anuncio} />
               </SeccionPlegable>
-            ) : null
+            ) : (
+              <OrigenWeb contactId={contactId} refreshKey={refreshKey} />
+            )
           }
         />
 

@@ -24,6 +24,7 @@ export function SettingsNav({
   reservas = false,
   turnos = false,
   atribucion = false,
+  leadsWeb = false,
   instagram = false,
   messenger = false,
   tiktok = false,
@@ -33,6 +34,7 @@ export function SettingsNav({
   reservas?: boolean;
   turnos?: boolean;
   atribucion?: boolean;
+  leadsWeb?: boolean;
   instagram?: boolean;
   messenger?: boolean;
   tiktok?: boolean;
@@ -40,7 +42,7 @@ export function SettingsNav({
   const pathname = usePathname();
   // 0059 — Sin tareas (071), no hay plantillas que configurar.
   const tareas = !pantallaOculta(useVocabulario(), "tareas");
-  const sections = settingsSections({ agenda, reservas, turnos, atribucion, instagram, messenger, tiktok, tareas })
+  const sections = settingsSections({ agenda, reservas, turnos, atribucion, leadsWeb, instagram, messenger, tiktok, tareas })
     .map((s) => ({ ...s, links: s.links.filter((l) => puedeVerAjuste(role, l.href)) }))
     .filter((s) => s.links.length > 0);
   return (

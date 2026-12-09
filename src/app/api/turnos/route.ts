@@ -2,6 +2,8 @@ import { z } from "zod";
 import { parseBody, withAuth } from "@/lib/api";
 import { conTurnos } from "@/server/turnos/http";
 import { contactoParaTurno, tomarTurno } from "@/server/turnos/servicio";
+import { leadsWebEnabled } from "@/server/leads-web/flag";
+import { vincularManual } from "@/server/leads-web/servicio";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +25,8 @@ const schema = z.object({
   duracionMinutos: z.number().int().min(5).max(8 * 60).nullable().optional(),
   /** v11 — De dónde llegó (Ajustes → Orígenes). */
   origen: z.string().trim().max(80).nullable().optional(),
+  /** 073 — La llamada de la web que le corresponde (la eligió la recepción). */
+  leadWebId: z.string().min(1).max(40).nullable().optional(),
 });
 
 /** 072 — Un turno cargado a mano (teléfono, mostrador). Misma regla de ocupación. */
@@ -46,6 +50,13 @@ export const POST = withAuth(async (session, req: Request) =>
       duracionMinutos: d.duracionMinutos ?? null,
       origen: d.origen ?? null,
     });
+    if (d.leadWebId && leadsWebEnabled()) {
+      try {
+        await vincularManual({ organizationId: session.organizationId, leadWebId: d.leadWebId, contactId, oportunidadId: turno.oportunidadId });
+      } catch (err) {
+        console.warn("[leads-web] no se ató la llamada:", err instanceof Error ? err.message : err);
+      }
+    }
     return Response.json({ turno }, { status: 201 });
   })
 );

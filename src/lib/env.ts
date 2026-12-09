@@ -48,6 +48,9 @@ export const envSchema = z.object({
   // 072: turnos de consultorio (profesionales, tipos de consulta, vista del
   // día). Apagado por defecto — sin ella, toda esa superficie responde 404. Ej.: TURNOS=on
   TURNOS: z.string().optional(),
+  // 073: leads de la web y conversiones para Google Ads. Apagado por defecto
+  // — sin ella, toda esa superficie responde 404. Ej.: LEADS_WEB=on
+  LEADS_WEB: z.string().optional(),
   // 016: atribucion de anuncios y reporte a la Conversions API de Meta.
   // Apagada por defecto: sin ella no se captura de que anuncio vino una
   // conversacion, no se le reporta nada a Meta y la superficie da 404.
