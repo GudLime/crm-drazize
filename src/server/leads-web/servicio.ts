@@ -6,6 +6,7 @@ import { scoped } from "@/lib/db/tenant";
 import { decryptSecret, encryptSecret } from "@/lib/crypto";
 import {
   canalDeLaWeb,
+  clicParaGoogle,
   conversionesConfiguradas,
   elegirLead,
   filaDeEjemplo,
@@ -492,7 +493,7 @@ export async function alCambiarEtapa(input: {
   }
 }
 
-/** Las filas del archivo para Google Ads: solo leads con gclid y clic de los últimos 90 días. */
+/** Las filas del archivo para Google Ads: solo leads con gclid, gbraid o wbraid y clic de los últimos 90 días. */
 export async function filasParaGoogle(organizationId: string, ahora = new Date()): Promise<{ filas: FilaConversion[]; zona: string }> {
   const db = getDb();
   const ajustes = await ajustesDe(organizationId);
@@ -512,9 +513,10 @@ export async function filasParaGoogle(organizationId: string, ahora = new Date()
   const filas: FilaConversion[] = [];
   for (const { c, l } of rows) {
     const conf = conversiones[c.etapa as EstadoOportunidad];
-    if (!conf?.activa || !l.gclid) continue;
+    const clic = clicParaGoogle(l);
+    if (!conf?.activa || !clic) continue;
     filas.push({
-      gclid: l.gclid,
+      ...clic,
       nombre: conf.nombre,
       ocurrioAt: c.ocurrioAt,
       valorCentavos: c.valorCentavos,
@@ -599,19 +601,19 @@ export async function ultimasConversiones(organizationId: string, limite = 15) {
     etapa: nombreEstado(voc, c.etapa),
     ocurrioAt: c.ocurrioAt.toISOString(),
     valorCentavos: c.valorCentavos,
-    conClic: Boolean(l.gclid),
+    conClic: Boolean(clicParaGoogle(l)),
   }));
 }
 
 export async function resumenLeads(organizationId: string) {
   const db = getDb();
   const filas = await db
-    .select({ contactId: schema.leadWeb.contactId, gclid: schema.leadWeb.gclid })
+    .select({ contactId: schema.leadWeb.contactId, gclid: schema.leadWeb.gclid, gbraid: schema.leadWeb.gbraid, wbraid: schema.leadWeb.wbraid })
     .from(schema.leadWeb)
     .where(scoped(schema.leadWeb.organizationId, organizationId, gte(schema.leadWeb.createdAt, new Date(Date.now() - 30 * DIA))));
   return {
     ultimos30: filas.length,
     vinculados: filas.filter((f) => f.contactId).length,
-    conClic: filas.filter((f) => f.gclid).length,
+    conClic: filas.filter((f) => clicParaGoogle(f)).length,
   };
 }

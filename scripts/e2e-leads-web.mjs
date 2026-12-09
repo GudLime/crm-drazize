@@ -236,6 +236,13 @@ try {
   await espera(1500);
   ok("un registro de hace más de 24 h no se ata", !(await leadDe(L.id))?.contact_id && Boolean(waL.contactId));
 
+  // Solo wbraid (clic desde iOS): también entra y va al archivo en su columna.
+  const M = lead("M", { nombre: "Wenceslao", apellido: `Braid ${RUN}`, ...conAnuncio, click_id: `wbraid:WB-M-${RUN}` });
+  ok("entra un registro con solo wbraid", (await desdeLaWeb(endpoint, M)) === 201);
+  const waM = await escribe(`Web M ${RUN}`, `Hola, soy Wenceslao Braid ${RUN}, vengo de la página web. Quiero consultar por un turno.`);
+  await hasta(async () => (await leadDe(M.id))?.contact_id);
+  ok("se ata y toma Google Ads", (await opDe(waM.contactId))?.origen === "Google Ads");
+
   // De la web pero sin registro: al menos Página Web.
   const nE = `Web E ${RUN}`;
   const wa3 = await escribe(nE, "Hola, soy Alguien Sinregistro, vengo de la página web. Quiero consultar por un turno.");
@@ -332,14 +339,17 @@ try {
   const csv = await res.text();
   ok("con las de Ajustes, el archivo", res.status === 200 && /text\/csv/.test(res.headers.get("content-type") ?? ""), String(res.status));
   const lineas = csv.trim().split("\r\n");
-  ok("primera fila: los encabezados de Google (sin «Parameters»)", lineas[0] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID" && !csv.includes("Parameters"), lineas[0]);
+  ok("primera fila: los encabezados de Google (sin «Parameters»)", lineas[0] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID,GBRAID,WBRAID" && !csv.includes("Parameters"), lineas[0]);
   const deA = lineas.filter((l) => l.startsWith(`GCLID-A-${RUN},`));
   ok("4 filas del lead A", deA.length === 4, deA.join(" | "));
   ok("con el nombre de cada conversión", deA.some((l) => l.includes(`,${nombresConv.reservo},`)) && deA.some((l) => l.includes(`,${nombresConv.compro},`)));
-  ok("Order ID con el código y la etapa", deA.some((l) => l.endsWith(`,${A.id}-RESERVO`)));
+  ok("Order ID con el código y la etapa", deA.some((l) => l.includes(`,${A.id}-RESERVO,`)));
   ok("la hora lleva la zona adentro (-03:00)", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d-03:00,/.test(deA[0] ?? ""), deA[0]);
   ok("el de Maps (sin clic) no va", !csv.includes(D.id));
   ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
+  const deM = lineas.filter((l) => l.endsWith(`,,WB-M-${RUN}`));
+  ok("el de solo wbraid va con Google Click ID vacío y el valor en WBRAID", deM.length === 1 && deM[0].startsWith(",") && deM[0].includes(`,${M.id}-RECIBIDO,`), deM.join(" | "));
+  ok("cada fila lleva uno solo de los tres", lineas.slice(1).every((l) => l.split(",").filter((_, i) => [0, 6, 7].includes(i)).filter(Boolean).length === 1));
 
   // La fila de ejemplo para configurar la conexión: al final, ayer a las 12, sin guardarse.
   const antes = (await sql`select count(*)::int as n from lead_web_conversion where organization_id = ${org}`)[0].n;
@@ -349,7 +359,7 @@ try {
   const ayer = new Intl.DateTimeFormat("en-CA", { timeZone: ZONA }).format(new Date(Date.now() - 86_400_000));
   ok(
     "la fila de ejemplo va al final con el formato pedido",
-    conEjemplo.at(-1) === `TEST_CONFIGURACION_GUDLIME,${nombresConv.reservo},${ayer} 12:00:00-03:00,100000,ARS,TEST-CONFIG-1`,
+    conEjemplo.at(-1) === `TEST_CONFIGURACION_GUDLIME,${nombresConv.reservo},${ayer} 12:00:00-03:00,100000,ARS,TEST-CONFIG-1,,`,
     conEjemplo.at(-1)
   );
   ok("y no se guarda como conversión", (await sql`select count(*)::int as n from lead_web_conversion where organization_id = ${org}`)[0].n === antes);
