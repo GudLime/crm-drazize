@@ -109,7 +109,7 @@ describe("el timeline junta todo, lo más nuevo arriba", () => {
       ["Nota", "Sebastián"],
       [expect.stringMatching(/^Agendó una reunión para el /), "Mateo"],
       ["Recibido → En charlas", "Mateo"],
-      ["Se abrió la oportunidad", "Make"],
+      ["Alta de oportunidad", "Make"],
     ]);
     expect(t[0]!.detalle).toBe("Motivo: No responde");
     expect(t[0]!.tono).toBe("malo");

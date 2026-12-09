@@ -200,7 +200,7 @@ export function InicioClient() {
             {verComoSelect}
             <Link href="/oportunidades?nueva=1" className={buttonVariants({ size: "sm" })}>
               <Plus className="h-4 w-4" strokeWidth={1.8} />
-              Nueva {enFrase(voc.singular)}
+              Agregar {enFrase(voc.singular)}
             </Link>
           </div>
         </header>
@@ -265,7 +265,7 @@ export function InicioClient() {
           )}
           <Link href="/oportunidades?nueva=1" className={buttonVariants({ size: "sm" })}>
             <Plus className="h-4 w-4" strokeWidth={1.8} />
-            Nueva {enFrase(voc.singular)}
+            Agregar {enFrase(voc.singular)}
           </Link>
         </div>
       }

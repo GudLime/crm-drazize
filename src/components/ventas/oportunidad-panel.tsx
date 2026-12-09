@@ -1,7 +1,7 @@
 "use client";
 
 import { VentanaMotivoCierre } from "@/components/ventas/ventana-motivo-cierre";
-import { pideMotivo } from "@/lib/vocabulario";
+import { motivoObligatorioPara, pideMotivo } from "@/lib/vocabulario";
 import { BotonesNuevaTarea } from "@/components/ventas/nueva-tarea";
 import { useCallback, useEffect, useState } from "react";
 import { Check } from "lucide-react";
@@ -428,7 +428,7 @@ export function OportunidadPanel({
                   <VentanaMotivoCierre
                     cierre={nombreEstado(voc, eligiendoCierre)}
                     motivos={voc.motivos}
-                    obligatorio={voc.motivoObligatorio}
+                    obligatorio={motivoObligatorioPara(voc, eligiendoCierre)}
                     onConfirmar={async (m) => cambiarOportunidad({ estado: eligiendoCierre, motivoCierre: m })}
                     onCerrar={() => setEligiendoCierre(null)}
                   />

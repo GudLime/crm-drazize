@@ -73,7 +73,7 @@ try {
   if ((await lista0.getAttribute("aria-selected")) !== "true") await lista0.click();
   await pagina.getByText("Lucía Pérez").first().waitFor({ timeout: 15000 });
   const lista = await pagina.locator("main").innerText();
-  ok("la lista tiene «Nueva reserva»", /Nueva reserva/.test(lista));
+  ok("la lista tiene «Agregar reserva»", /Agregar reserva/.test(lista));
   ok("la lista muestra Recibido", /Recibido/.test(lista), lista.slice(0, 400));
   ok("la lista no tiene columnas inmobiliarias", !/Ambientes|Interés|Unidades/.test(lista));
   ok("sin cierre por silencio no hay pestaña «Para cerrar»", !/Para cerrar/.test(lista));
@@ -90,7 +90,7 @@ try {
   ok("la barra no tiene etapas de la constructora", !/En charlas|Visitó|Reservó/.test(avance), avance);
   const encabezado = await pagina.locator("main").innerText();
   ok("la página no muestra Interés, Ambientes ni Tipo", !/\bInterés\b|\bAmbientes\b|\bTipo\b/.test(encabezado));
-  ok("el historial habla de la reserva", /Se abrió la reserva/.test(encabezado));
+  ok("el historial habla de la reserva", /Alta de reserva/.test(encabezado));
 
   await pagina.getByRole("button", { name: "Cierre", exact: true }).click();
   const cierre = await pagina.locator("main").innerText();

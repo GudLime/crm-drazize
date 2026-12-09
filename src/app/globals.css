@@ -595,3 +595,53 @@
     background: #fff !important;
   }
 }
+
+/* v2 — Agenda: botones que muestran solo el ícono y abren el texto al pasar el
+   mouse o con el foco (copiado del diseño de la Agenda). La clase va doble
+   para ganarle al padding y al gap de los botones. */
+.plegable.plegable {
+  gap: 0;
+  padding: 0 9px;
+  min-width: 36px;
+  transition: gap 0.2s, padding 0.2s, transform 0.2s, border-color 0.2s, background-color 0.2s;
+}
+.plegable .pl-txt {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  transition: max-width 0.25s ease, opacity 0.2s ease;
+}
+.plegable.plegable:hover,
+.plegable.plegable:focus-visible {
+  gap: 8px;
+  padding: 0 14px;
+}
+.plegable:hover .pl-txt,
+.plegable:focus-visible .pl-txt {
+  max-width: 180px;
+  opacity: 1;
+}
+.doc-pl.doc-pl {
+  gap: 0;
+  padding: 0 8.5px;
+  transition: gap 0.2s, padding 0.2s, background-color 0.15s, color 0.15s, border-color 0.15s;
+}
+.doc-pl .pl-txt {
+  max-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  opacity: 0;
+  font-weight: 600;
+  transition: max-width 0.25s ease, opacity 0.2s ease;
+}
+.doc-pl.doc-pl:hover,
+.doc-pl.doc-pl:focus-visible {
+  gap: 6px;
+  padding: 0 12px;
+}
+.doc-pl:hover .pl-txt,
+.doc-pl:focus-visible .pl-txt {
+  max-width: 200px;
+  opacity: 1;
+}

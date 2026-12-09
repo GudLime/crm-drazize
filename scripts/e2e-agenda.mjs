@@ -285,8 +285,8 @@ try {
 
   r = await api("/api/hoy");
   ok(
-    "v11 — Hoy responde con preagendas, chats, confirmaciones y el estado de la plantilla",
-    r.status === 200 && Array.isArray(r.json?.preagendas) && Array.isArray(r.json?.sinResponder) && Array.isArray(r.json?.confirmaciones) && typeof r.json?.plantilla?.estado === "string",
+    "v11 — Hoy responde con preagendas, confirmaciones y el estado de la plantilla",
+    r.status === 200 && Array.isArray(r.json?.preagendas) && Array.isArray(r.json?.confirmaciones) && typeof r.json?.plantilla?.estado === "string",
     JSON.stringify(r.json?.plantilla)
   );
   r = await api("/api/hoy/confirmaciones", { method: "POST" });
@@ -302,6 +302,12 @@ try {
   r = await api(`/api/analytics/turnos?desde=${DIA}&hasta=${DIA}`);
   const azizeRes = r.json?.porDoctor?.find((d) => d.nombre === "Dr. Leandro Azize");
   ok("v11 — Resultados: lo cobrado y las asistencias por doctor", r.status === 200 && (azizeRes?.cobradoCentavos ?? 0) >= 11_000_000 && (azizeRes?.vinieron ?? 0) >= 1, JSON.stringify(r.json?.porDoctor));
+
+  // v2 — Cancela pide motivo, igual que No calificado (con `cierresConMotivo` del cliente).
+  r = await api(`/api/oportunidades/${sobre?.oportunidadId}/estado`, { method: "PATCH", body: { estado: "perdido" } });
+  ok("v2 — Cancela sin motivo no se guarda", r.status === 422, JSON.stringify(r.json));
+  r = await api(`/api/oportunidades/${sobre?.oportunidadId}/estado`, { method: "PATCH", body: { estado: "perdido", motivoCierre: "Presupuesto insuficiente" } });
+  ok("v2 — Cancela con uno de los motivos se guarda", r.status === 200 && r.json?.estado === "perdido", JSON.stringify(r.json));
 
   r = await api("/api/agent/encendido");
   ok("v11 — el interruptor de la IA responde su estado", r.status === 200 && typeof r.json?.enabled === "boolean", JSON.stringify(r.json));

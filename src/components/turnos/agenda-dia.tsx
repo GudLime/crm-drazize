@@ -265,11 +265,12 @@ export function AgendaDia({
         {visibles.map((p) => (
           <div
             key={p.id}
-            className="flex flex-col gap-0.5 border-b border-l px-3 py-2.5 text-white"
+            // v2 — Nombre y horario en una sola línea, como en el diseño.
+            className="flex min-w-0 items-baseline gap-2.5 border-b border-l px-3 py-2 text-white"
             style={{ background: colorDe(p.orden) }}
           >
-            <span className="truncate font-bold">{p.nombre}</span>
-            <span className="truncate text-[12.5px] font-medium opacity-90">{p.horarioTexto}</span>
+            <span className="shrink-0 whitespace-nowrap font-bold">{p.nombre}</span>
+            <span className="min-w-0 truncate text-[12.5px] font-medium opacity-90">{p.horarioTexto}</span>
           </div>
         ))}
 

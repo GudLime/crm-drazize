@@ -16,7 +16,10 @@ export function Menu({
   className,
   abierto: abiertoControlado,
   onAbierto,
+  envoltorio,
 }: {
+  /** v2 — Clases del contenedor del botón (por ejemplo, para que ocupe todo el ancho). */
+  envoltorio?: string;
   /** Recibe si está abierto y cómo alternarlo. */
   boton: (abierto: boolean, alternar: () => void) => ReactNode;
   children: ReactNode | ((cerrar: () => void) => ReactNode);
@@ -55,7 +58,7 @@ export function Menu({
 
   const cerrar = () => setAbierto(false);
   return (
-    <span ref={ref} className="relative inline-flex">
+    <span ref={ref} className={cn("relative inline-flex", envoltorio)}>
       {boton(abierto, () => setAbierto(!abierto))}
       {abierto && (
         <div

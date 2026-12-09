@@ -201,7 +201,8 @@ function deEvento(e: EventoCorto, voc: Vocabulario = VOCABULARIO_POR_DEFECTO): I
       return {
         ...base,
         icono: "creada",
-        titulo: e.fuente === "migracion" ? `${voc.singular} registrada` : `Se abrió la ${singular}`,
+        // Sin artículo ni adjetivo: sirve igual para «turno» que para «oportunidad».
+        titulo: e.fuente === "migracion" ? `Alta de ${singular} (migración)` : `Alta de ${singular}`,
         detalle: e.estadoHasta ? `Estado: ${estadoLegible(voc, e.estadoHasta)}` : null,
       };
     case "estado":

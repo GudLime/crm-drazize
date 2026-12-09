@@ -186,18 +186,20 @@ export function TurnosDelDia({
     { titulo: "Ausente", valor: todos.filter((t) => t.ausente || t.estado === "no_calificado").length },
   ];
 
-  async function cambiarEstado(t: Turno, estado: string) {
-    const res = await fetch(`/api/oportunidades/${t.oportunidadId}/estado`, {
+  // v2 — Las mismas acciones que la agenda: Ausente es «Cancela» con su nota y
+  // libera el importe; Asistió guarda lo que pagó.
+  async function accionTurno(t: Turno, accion: "asistio" | "ausente" | "cancelar", etiqueta: string) {
+    const res = await fetch(`/api/turnos/${t.id}/estado`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ estado, motivoCierre: null }),
+      body: JSON.stringify({ accion }),
     }).catch(() => null);
     if (!res?.ok) {
       avisar(await mensajeDe(res, "No se pudo cambiar"), "error");
       return;
     }
     setElegido(null);
-    avisar(`${t.nombre}: ${nombreEstado(voc, estado)}`);
+    avisar(`${t.nombre}: ${etiqueta}`);
     await cargar(d.fecha);
   }
 
@@ -408,7 +410,7 @@ export function TurnosDelDia({
                             {t.tipoNombre} · {t.duracionMinutos} min · {t.visitasAntes ? `${t.visitasAntes} visita${t.visitasAntes === 1 ? "" : "s"}` : "Paciente nuevo"}
                           </span>
                         </span>
-                        <EstadoPill opciones={estados} value={t.estado} />
+                        {t.ausente ? <EstadoPillAusente /> : <EstadoPill opciones={estados} value={t.estado} />}
                       </button>
                     </li>
                   ))}
@@ -429,7 +431,7 @@ export function TurnosDelDia({
             <dl className="grid grid-cols-2 gap-x-4 gap-y-2 text-sm">
               <dt className="text-text-3">Estado</dt>
               <dd>
-                <EstadoPill opciones={estados} value={elegido.estado} />
+                {elegido.ausente ? <EstadoPillAusente /> : <EstadoPill opciones={estados} value={elegido.estado} />}
               </dd>
               <dt className="text-text-3">Contacto</dt>
               <dd>{elegido.contactoNombre}</dd>
@@ -446,12 +448,12 @@ export function TurnosDelDia({
             </dl>
             {ABIERTOS.has(elegido.estado) && !reprogramar && (
               <div className="flex flex-wrap gap-2">
-                <Button onClick={() => void cambiarEstado(elegido, "compro")}>{nombreEstado(voc, "compro")}</Button>
-                <Button variant="outline" onClick={() => void cambiarEstado(elegido, "no_calificado")}>
-                  {nombreEstado(voc, "no_calificado")}
+                <Button onClick={() => void accionTurno(elegido, "asistio", "asistió")}>Asistió</Button>
+                <Button variant="outline" onClick={() => void accionTurno(elegido, "ausente", "ausente")}>
+                  Ausente
                 </Button>
-                <Button variant="outline" onClick={() => void cambiarEstado(elegido, "perdido")}>
-                  {nombreEstado(voc, "perdido")}
+                <Button variant="outline" className="text-danger-text" onClick={() => void accionTurno(elegido, "cancelar", "turno cancelado")}>
+                  Cancelar turno
                 </Button>
                 <Button
                   variant="ghost"
@@ -614,5 +616,14 @@ export function TurnosDelDia({
         </Ventana>
       )}
     </div>
+  );
+}
+
+/** v2 — Ausente es «Cancela» con su nota: se muestra como Ausente, igual que en la agenda. */
+function EstadoPillAusente() {
+  return (
+    <span className="inline-flex shrink-0 items-center rounded-full border border-warning-soft bg-warning-tint px-2.5 py-0.5 text-[12px] font-medium text-warning-text">
+      Ausente
+    </span>
   );
 }
