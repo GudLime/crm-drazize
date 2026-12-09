@@ -4,6 +4,8 @@ import { useMemo } from "react";
 import type { EstadisticasOportunidadesDto } from "@/lib/estadisticas-oportunidades";
 import { tonoDeEdificio } from "@/lib/colores-edificio";
 import { useVocabulario } from "@/components/vocabulario";
+import { rate } from "@/lib/analytics";
+import { etapasDeLaInstancia } from "@/lib/vocabulario";
 import { Dona, type Porcion } from "./dona";
 import { EmbudoEtapas } from "./embudo-etapas";
 import { Section } from "./section";
@@ -70,7 +72,7 @@ export function OportunidadesResumen({
               <Dona porciones={porOrigen} etiquetaCentro="consultas" />
             </div>
           </div>
-          <EmbudoEtapas total={data.total} />
+          <EmbudoEtapas total={etapasDeLaInstancia(voc, data.total, rate, { conGanada: true })} />
         </div>
       )}
     </Section>
