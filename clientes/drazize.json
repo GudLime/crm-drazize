@@ -76,15 +76,18 @@
   },
   "bandeja": {
     "pestanas": [
-      "necesitan_respuesta",
-      "derivadas",
       "todas",
+      "necesitan_respuesta",
       "cerrados"
     ],
     "etiquetas": true,
     "deTodos": true
   },
   "chat": {
-    "ficha": false
+    "ficha": false,
+    "pausarIaAlResponder": true
+  },
+  "agente": {
+    "turnoPedido": "Perfecto, le dejamos pedido el turno para el {turno}. Le pasamos sus datos a la secretaría, que se lo confirma por este medio."
   }
 }
