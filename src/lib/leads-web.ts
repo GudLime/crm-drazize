@@ -290,7 +290,26 @@ export function filaDeEjemplo(nombreConversion: string, zona: string, ahora = ne
 
 /** El Order ID de una etapa: el código del lead y la etapa. Google deduplica con esto. */
 export function orderIdDe(ref: string, etapa: string): string {
-  return `${ref}-${etapa.toUpperCase()}`;
+  return `${ref}-${SUFIJO_ORDER_ID[etapa] ?? etapa.toUpperCase()}`;
+}
+
+/** Sufijo fijo del Order ID por etapa: AZ-XXXXXX-CONF, AZ-XXXXXX-ASIS. */
+const SUFIJO_ORDER_ID: Record<string, string> = {
+  recibido: "REC",
+  conoce_informacion: "INFO",
+  visito: "PRE",
+  reservo: "CONF",
+  compro: "ASIS",
+};
+
+/**
+ * La etapa y todas las anteriores del embudo, en orden. Un lead que llega a
+ * una etapa salteando otras (por ejemplo, Asiste sin haber pasado por
+ * Confirmado) cuenta también las anteriores, con la misma hora.
+ */
+export function etapasHasta(etapa: EstadoOportunidad): EstadoOportunidad[] {
+  const i = ETAPAS_GOOGLE.indexOf(etapa);
+  return i < 0 ? [] : ETAPAS_GOOGLE.slice(0, i + 1);
 }
 
 /** Google Ads no acepta conversiones de clics de más de 90 días. */

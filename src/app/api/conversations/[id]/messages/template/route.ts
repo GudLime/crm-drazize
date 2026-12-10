@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { pausarIaSiRespondePersona } from "@/server/inbox/pausa-humana";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { SendError } from "@/server/inbox/send";
 import {
@@ -34,6 +35,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
         body.data.variables ??
         (body.data.variable === undefined ? undefined : [body.data.variable]),
     });
+    await pausarIaSiRespondePersona(session.organizationId, id);
     return Response.json({ messageId: result.messageId });
   } catch (err) {
     if (err instanceof TemplateError) {

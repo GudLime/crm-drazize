@@ -25,13 +25,18 @@ planilla «LEADS WEB» y su carga de conversiones offline.
 - **Llamadas.** Quien elige llamar desde la web queda como registro de
   llamada. Al cargar un turno a mano, el CRM sugiere las llamadas con ese nombre
   de los últimos 14 días; si la recepción elige una, el turno queda atado.
-- **Conversiones por etapa.** De cada lead atado se guarda, una sola vez, cada
-  etapa que alcanza: Recibido, Conoce información, Preagenda, Confirmado (con el
-  valor de la consulta con ese doctor) y Asiste (con el importe cobrado).
+- **Conversiones por etapa, acumulativas.** De cada lead atado se guarda, una
+  sola vez, cada etapa que alcanza: Recibido, Conoce información, Preagenda,
+  Confirmado (con el valor de la consulta con ese doctor) y Asiste (con el
+  importe cobrado), con la hora en que entró a esa etapa. Si llega a una etapa
+  salteando otras, también se guardan las anteriores con la misma hora (todo
+  lead en Asiste tiene su Confirmado). Ninguna fila se borra: si después pasa a
+  Cancela o No calificado, o se deshace, las que ya estaban quedan. Order ID
+  fijo por lead y etapa: `-REC`, `-INFO`, `-PRE`, `-CONF`, `-ASIS`.
 - **Archivo para Google Ads.** `GET /api/leads-web/conversiones.csv`, con
   usuario y contraseña (Basic). Plantilla «Conversions from clicks»: la
   primera fila son los encabezados (la conexión HTTPS nueva de Google no acepta
-  «Parameters:TimeZone»), la hora con la zona adentro («2026-12-09 19:30:00-03:00»), Order ID `<código>-<ETAPA>` para el dedup de
+  «Parameters:TimeZone»), la hora con la zona adentro («2026-12-09 19:30:00-03:00»), Order ID fijo por lead y etapa para el dedup de
   Google. Solo leads con gclid, gbraid o wbraid y clic de los últimos 90 días. Google Ads lo lee
   una vez por día (Cargas → Programaciones, fuente HTTPS). Los montos van sin
   decimales cuando son enteros (100000). Al final van las columnas GBRAID y

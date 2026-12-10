@@ -13,6 +13,11 @@ import { extraerMarcasFotos } from "@/lib/motor/agente";
 import { extraerMarcaPlantilla, textoConPlantilla } from "@/lib/plantillas-agente";
 import { rellenarVariables, type RespuestaRapida } from "@/lib/respuestas-rapidas";
 import { enviarAdjuntosDePlantilla, plantillasDelAgente } from "@/server/quick-replies";
+import { avisoDeTurnoPedido, turnoDelAviso } from "@/lib/turno-pedido";
+import { toHandoffReason } from "@/server/bot/handoff";
+import { publish } from "@/server/events/bus";
+import { turnosEnabled } from "@/server/turnos/flag";
+import { vocabulario } from "@/server/vocabulario";
 import {
   enviarMediosDeRegistros,
   mediosDeRegistro,
@@ -117,6 +122,32 @@ export async function POST(req: Request) {
     texto = conMedios.length ? `Te paso las fotos de ${conMedios.map((r) => r.titulo).join(" y ")}.` : "Te paso las fotos.";
   }
 
+  // v11 — Con Turnos en Preagenda, el «tu cita quedó confirmada» fijo del
+  // agente se cambia por el aviso del cliente (lo confirma una persona) y la
+  // conversación pasa al equipo después de enviarlo.
+  let turnoPedido: string | null = null;
+  const voc = await vocabulario();
+  if (voc.mensajeTurnoPedido && turnosEnabled()) {
+    turnoPedido = turnoDelAviso(texto);
+    if (turnoPedido) texto = avisoDeTurnoPedido(voc.mensajeTurnoPedido, turnoPedido);
+  }
+  const derivarTrasElTurno = async () => {
+    if (!turnoPedido) return;
+    await db
+      .update(schema.conversation)
+      .set({
+        aiEnabled: false,
+        handoffAt: new Date(),
+        handoffReason: toHandoffReason("modelo"),
+        handoffResumen: `Turno pedido para ${turnoPedido}: falta confirmarlo.`,
+        tomadaPorUserId: null,
+        tomadaAt: null,
+        updatedAt: new Date(),
+      })
+      .where(and(eq(schema.conversation.organizationId, organizationId), eq(schema.conversation.id, body.data.conversationId)));
+    publish(organizationId, { type: "conversation.updated", data: { conversation: { id: body.data.conversationId } } });
+  };
+
   if (conv.isTest) {
     const guardada = await guardarRespuestaDePrueba({
       organizationId,
@@ -129,6 +160,7 @@ export async function POST(req: Request) {
         .filter(Boolean)
         .join("\n\n"),
     });
+    await derivarTrasElTurno();
     return Response.json({ messageId: guardada.messageId, status: "sent" });
   }
 
@@ -139,6 +171,7 @@ export async function POST(req: Request) {
       text: texto,
       aiGenerated: true,
     });
+    await derivarTrasElTurno();
     if (conMedios.length) {
       // En segundo plano: subir siete archivos a WhatsApp lleva segundos y el
       // cerebro no tiene que esperarlos. Van después del texto, en orden.

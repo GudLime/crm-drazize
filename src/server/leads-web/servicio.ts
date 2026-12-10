@@ -9,6 +9,7 @@ import {
   clicParaGoogle,
   conversionesConfiguradas,
   elegirLead,
+  etapasHasta,
   filaDeEjemplo,
   motivoDelMensaje,
   ETAPAS_GOOGLE,
@@ -424,22 +425,29 @@ async function valorDe(organizationId: string, oportunidadId: string | null, eta
   return tipo ? honorarioCon(tipo, t.profesionalId) : null;
 }
 
+/**
+ * Guarda la etapa y, si el lead la alcanzó salteando otras, también las
+ * anteriores con la misma hora (todo lead en Asiste tiene su Confirmado). Una
+ * sola fila por lead y etapa: la que ya existía conserva su hora y su valor,
+ * y ninguna se borra aunque el lead retroceda o se cierre como Cancela.
+ */
 async function guardarConversion(organizationId: string, lead: FilaLead, etapa: EstadoOportunidad, at: Date): Promise<void> {
-  if (!ETAPAS_GOOGLE.includes(etapa)) return;
-  await getDb()
-    .insert(schema.leadWebConversion)
-    .values({
-      id: newId("leadWebConversion"),
-      organizationId,
-      leadWebId: lead.id,
-      oportunidadId: lead.oportunidadId,
-      etapa,
-      ocurrioAt: at,
-      valorCentavos: await valorDe(organizationId, lead.oportunidadId, etapa),
-    })
-    .onConflictDoNothing({
-      target: [schema.leadWebConversion.organizationId, schema.leadWebConversion.leadWebId, schema.leadWebConversion.etapa],
-    });
+  for (const e of etapasHasta(etapa)) {
+    await getDb()
+      .insert(schema.leadWebConversion)
+      .values({
+        id: newId("leadWebConversion"),
+        organizationId,
+        leadWebId: lead.id,
+        oportunidadId: lead.oportunidadId,
+        etapa: e,
+        ocurrioAt: at,
+        valorCentavos: await valorDe(organizationId, lead.oportunidadId, e),
+      })
+      .onConflictDoNothing({
+        target: [schema.leadWebConversion.organizationId, schema.leadWebConversion.leadWebId, schema.leadWebConversion.etapa],
+      });
+  }
 }
 
 /**
