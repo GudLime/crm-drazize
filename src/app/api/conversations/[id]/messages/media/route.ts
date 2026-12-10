@@ -1,4 +1,5 @@
 import { apiError, withAuth } from "@/lib/api";
+import { pausarIaSiRespondePersona } from "@/server/inbox/pausa-humana";
 import { getConversation } from "@/server/inbox/queries";
 import { SendError, sendMediaMessage } from "@/server/inbox/send";
 import { MediaValidationError } from "@/server/whatsapp/media";
@@ -72,6 +73,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
       replyToMessageId,
       voz,
     });
+    await pausarIaSiRespondePersona(session.organizationId, id);
     return Response.json({ messageId: result.messageId }, { status: 201 });
   } catch (err) {
     if (err instanceof MediaValidationError) {

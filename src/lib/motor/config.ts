@@ -433,7 +433,24 @@ export const configClienteSchema = z.object({
   /** v11 — Las pestañas y etiquetas de la Bandeja (ver arriba). */
   bandeja: bandejaSchema.optional(),
   /** Cambios 25/11 — El panel del chat. `ficha: false` no muestra la ficha (el CRM la sigue leyendo). */
-  chat: z.object({ ficha: z.boolean().default(true) }).optional(),
+  chat: z
+    .object({
+      ficha: z.boolean().default(true),
+      /**
+       * v11 — Cuando una persona del equipo contesta desde el CRM, la IA se
+       * apaga en ese chat (se vuelve a prender desde el chat). Sin esto, la
+       * IA sigue contestando aunque la conversación la haya tomado alguien.
+       */
+      pausarIaAlResponder: z.boolean().default(false),
+    })
+    .optional(),
+  /**
+   * v11 — Lo que el CRM corrige de lo que manda el agente. `turnoPedido`:
+   * con Turnos en Preagenda, el agente avisa «tu cita quedó confirmada» (es
+   * fijo en Nea); el CRM lo cambia por este texto ({turno} = día y hora) y
+   * pasa la conversación a una persona, que es quien confirma.
+   */
+  agente: z.object({ turnoPedido: z.string().min(1).max(500).optional() }).optional(),
   objetos: z.array(objetoSchema).default([]),
   relaciones: z.array(relacionSchema).default([]),
   reglasEtapa: z.array(reglaEtapaSchema).default([]),

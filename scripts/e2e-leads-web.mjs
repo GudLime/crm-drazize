@@ -22,6 +22,7 @@ const SITIO = "https://drazize.com.ar";
 // Solo letras: el código y el nombre de prueba se leen como los de una persona.
 const RUN = Date.now().toString(36).toUpperCase().slice(-5).replace(/\d/g, (d) => "QRSTUVWXYZ"[Number(d)]);
 const ZONA = "America/Argentina/Buenos_Aires";
+const ETAPAS = ["recibido", "conoce_informacion", "visito", "reservo", "compro"];
 let fallas = 0;
 const ok = (nombre, cond, detalle = "") => {
   console.log(`${cond ? "✓" : "✗"} ${nombre}${cond || !detalle ? "" : ` — ${detalle}`}`);
@@ -188,7 +189,9 @@ try {
   const opDe = async (contactId) => (await sql`select id, estado, origen from oportunidad where contact_id = ${contactId} order by created_at desc limit 1`)[0];
   const leadDe = async (ref) => (await sql`select * from lead_web where organization_id = ${org} and ref = ${ref}`)[0];
   const etapasDe = async (ref) =>
-    (await sql`select c.etapa, c.valor_centavos from lead_web_conversion c join lead_web l on l.id = c.lead_web_id where l.ref = ${ref} order by c.created_at`);
+    (await sql`select c.etapa, c.valor_centavos, c.ocurrio_at from lead_web_conversion c join lead_web l on l.id = c.lead_web_id where l.ref = ${ref}`).sort(
+      (a, b) => ETAPAS.indexOf(a.etapa) - ETAPAS.indexOf(b.etapa)
+    );
 
   const nA = `Web A ${RUN}`;
   const wa1 = await escribe(nA, `Hola, soy WebA Prueba ${RUN}, vengo de la página web (ref. ${A.id}). Quiero consultar por un turno en el consultorio del Dr. Azize. Motivo: columna lumbar.`);
@@ -293,8 +296,8 @@ try {
   ok("marca Asistió", r.status === 200, JSON.stringify(r.json));
   const eA = await etapasDe(A.id);
   ok(
-    "quedan Recibido, Conoce información, Confirmado y Asiste",
-    eA.map((e) => e.etapa).join() === "recibido,conoce_informacion,reservo,compro",
+    "quedan todas: Recibido, Conoce información, Preagenda (la que salteó), Confirmado y Asiste",
+    eA.map((e) => e.etapa).join() === "recibido,conoce_informacion,visito,reservo,compro",
     eA.map((e) => e.etapa).join()
   );
   const reservo = eA.find((e) => e.etapa === "reservo");
@@ -304,6 +307,18 @@ try {
   r = await api(`/api/turnos/${turnoA?.id}/estado`, { method: "PATCH", body: { accion: "deshacer" } });
   await api(`/api/turnos/${turnoA?.id}/estado`, { method: "PATCH", body: { accion: "asistio" } });
   ok("deshacer y volver a marcar no duplica", (await etapasDe(A.id)).filter((e) => e.etapa === "compro").length === 1);
+
+  // --- Acumulativo: de Recibido directo a Asiste, y después Cancela ---
+  const opB = await opDe(wa2.contactId);
+  r = await api(`/api/oportunidades/${opB.id}/estado`, { method: "PATCH", body: { estado: "compro" } });
+  ok("B pasa directo de Recibido a Asiste", r.status === 200, JSON.stringify(r.json));
+  const eB = await etapasDe(B.id);
+  ok("tiene todas las anteriores, Confirmado incluido", eB.map((e) => e.etapa).join() === ETAPAS.join(), eB.map((e) => e.etapa).join());
+  const horaDe = (e) => eB.find((x) => x.etapa === e)?.ocurrio_at?.getTime();
+  ok("las salteadas con la hora de Asiste; Recibido con la suya", horaDe("reservo") === horaDe("compro") && horaDe("recibido") < horaDe("compro"));
+  const motivoCancela = (await api("/api/oportunidades/motivos").catch(() => ({ json: null }))).json?.motivos?.[0] ?? "Otro";
+  await api(`/api/oportunidades/${opB.id}/estado`, { method: "PATCH", body: { estado: "perdido", motivoCierre: motivoCancela } });
+  ok("si después cancela, sus filas se quedan", (await etapasDe(B.id)).length === 5);
 
   // --- La llamada: la recepción la elige al cargar el turno ---
   const nombreC = `WebC Prueba ${RUN}`;
@@ -322,7 +337,7 @@ try {
   ok("la llamada queda atada a mano", lC?.vinculo === "manual" && lC?.oportunidad_id === r.json?.turno?.oportunidadId, JSON.stringify(lC));
   const opC = (await sql`select origen from oportunidad where id = ${r.json?.turno?.oportunidadId}`)[0];
   ok("el turno de la llamada queda en Google Ads aunque eligieran otro origen", opC?.origen === "Google Ads", JSON.stringify(opC));
-  ok("y quedan Recibido y Confirmado", (await etapasDe(C.id)).map((e) => e.etapa).join() === "recibido,reservo");
+  ok("y quedan Recibido, Confirmado y las del medio", (await etapasDe(C.id)).map((e) => e.etapa).join() === "recibido,conoce_informacion,visito,reservo");
 
   // --- El panel del chat ---
   r = await api(`/api/leads-web/contacto/${wa1.contactId}`);
@@ -341,14 +356,14 @@ try {
   const lineas = csv.trim().split("\r\n");
   ok("primera fila: los encabezados de Google (sin «Parameters»)", lineas[0] === "Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID,GBRAID,WBRAID" && !csv.includes("Parameters"), lineas[0]);
   const deA = lineas.filter((l) => l.startsWith(`GCLID-A-${RUN},`));
-  ok("4 filas del lead A", deA.length === 4, deA.join(" | "));
+  ok("5 filas del lead A, una por etapa", deA.length === 5, deA.join(" | "));
   ok("con el nombre de cada conversión", deA.some((l) => l.includes(`,${nombresConv.reservo},`)) && deA.some((l) => l.includes(`,${nombresConv.compro},`)));
-  ok("Order ID con el código y la etapa", deA.some((l) => l.includes(`,${A.id}-RESERVO,`)));
+  ok("Order ID fijo por lead y etapa (-CONF, -ASIS)", deA.some((l) => l.includes(`,${A.id}-CONF,`)) && deA.some((l) => l.includes(`,${A.id}-ASIS,`)));
   ok("la hora lleva la zona adentro (-03:00)", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d-03:00,/.test(deA[0] ?? ""), deA[0]);
   ok("el de Maps (sin clic) no va", !csv.includes(D.id));
   ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
   const deM = lineas.filter((l) => l.endsWith(`,,WB-M-${RUN}`));
-  ok("el de solo wbraid va con Google Click ID vacío y el valor en WBRAID", deM.length === 1 && deM[0].startsWith(",") && deM[0].includes(`,${M.id}-RECIBIDO,`), deM.join(" | "));
+  ok("el de solo wbraid va con Google Click ID vacío y el valor en WBRAID", deM.length === 1 && deM[0].startsWith(",") && deM[0].includes(`,${M.id}-REC,`), deM.join(" | "));
   ok("cada fila lleva uno solo de los tres", lineas.slice(1).every((l) => l.split(",").filter((_, i) => [0, 6, 7].includes(i)).filter(Boolean).length === 1));
 
   // La fila de ejemplo para configurar la conexión: al final, ayer a las 12, sin guardarse.
@@ -370,7 +385,7 @@ try {
   // Apagar una etapa la saca del archivo; apagar el archivo, 404.
   await api("/api/leads-web/ajustes", { method: "PUT", body: { conversiones: { recibido: { activa: false } } } });
   res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
-  ok("una etapa apagada no sale", !(await res.text()).includes(`,${A.id}-RECIBIDO`));
+  ok("una etapa apagada no sale", !(await res.text()).includes(`,${A.id}-REC,`));
   await api("/api/leads-web/ajustes", { method: "PUT", body: { googleActivo: false, conversiones: {} } });
   res = await fetch(aj.archivo, { headers: basic(aj.usuario, aj.contrasena) });
   ok("con el archivo apagado, no hay archivo", res.status === 404);

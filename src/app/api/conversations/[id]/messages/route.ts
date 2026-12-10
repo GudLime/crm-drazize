@@ -3,6 +3,7 @@ import {
   TEXT_TOO_LONG_ANY_CHANNEL,
 } from "@/server/channels/capabilities";
 import { z } from "zod";
+import { pausarIaSiRespondePersona } from "@/server/inbox/pausa-humana";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getConversation, listMessages } from "@/server/inbox/queries";
 import { serializeMessage } from "@/server/inbox/ingest";
@@ -128,6 +129,7 @@ export const POST = withAuth(async (session, req: Request, ctx: Params) => {
               contacts: data.contacts,
               replyToMessageId: data.replyToMessageId,
             });
+    await pausarIaSiRespondePersona(session.organizationId, id);
     return Response.json({ messageId: result.messageId });
   } catch (err) {
     if (err instanceof SendError) {

@@ -6,6 +6,7 @@ import {
   horaDePared,
   clicParaGoogle,
   desfasajeDeZona,
+  etapasHasta,
   filaDeEjemplo,
   elegirLead,
   identificadorDeClic,
@@ -100,7 +101,7 @@ describe("conversiones", () => {
     );
     const lineas = csv.trim().split("\r\n");
     expect(lineas[0]).toBe("Google Click ID,Conversion Name,Conversion Time,Conversion Value,Conversion Currency,Order ID,GBRAID,WBRAID");
-    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000,ARS,AZ-R3CA5E-RESERVO,,");
+    expect(lineas[1]).toBe("Cj0KCQ,Confirmado (CRM),2026-12-09 14:05:00-03:00,120000,ARS,AZ-R3CA5E-CONF,,");
     expect(lineas[2]).toBe('"Cj,raro",Recibido (CRM),2026-12-09 14:05:00-03:00,,,AZ-X-RECIBIDO,,');
     expect(csv).not.toContain("Parameters");
   });
@@ -196,5 +197,22 @@ describe("gbraid y wbraid", () => {
       .split("\r\n");
     expect(csv[1]).toBe(",Asiste (CRM),2026-12-09 14:05:00-03:00,90000,ARS,AZ-1-COMPRO,GB1,");
     expect(csv[2]).toBe(",Asiste (CRM),2026-12-09 14:05:00-03:00,90000,ARS,AZ-2-COMPRO,,WB1");
+  });
+});
+
+describe("acumulativo", () => {
+  it("una etapa trae todas las anteriores", () => {
+    expect(etapasHasta("compro")).toEqual(["recibido", "conoce_informacion", "visito", "reservo", "compro"]);
+    expect(etapasHasta("reservo")).toEqual(["recibido", "conoce_informacion", "visito", "reservo"]);
+    expect(etapasHasta("recibido")).toEqual(["recibido"]);
+    expect(etapasHasta("perdido")).toEqual([]);
+  });
+
+  it("Order ID fijo por lead y etapa", () => {
+    expect(orderIdDe("AZ-R3CA5E", "reservo")).toBe("AZ-R3CA5E-CONF");
+    expect(orderIdDe("AZ-R3CA5E", "compro")).toBe("AZ-R3CA5E-ASIS");
+    expect(orderIdDe("AZ-R3CA5E", "visito")).toBe("AZ-R3CA5E-PRE");
+    expect(orderIdDe("AZ-R3CA5E", "conoce_informacion")).toBe("AZ-R3CA5E-INFO");
+    expect(orderIdDe("AZ-R3CA5E", "recibido")).toBe("AZ-R3CA5E-REC");
   });
 });

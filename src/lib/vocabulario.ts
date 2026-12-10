@@ -55,6 +55,10 @@ export type Vocabulario = {
   abrirConCadaLead: boolean;
   /** Cambios 25/11 — El panel del chat muestra la ficha. */
   fichaEnElChat: boolean;
+  /** v11 — Si contesta una persona desde el CRM, la IA se apaga en ese chat. */
+  pausarIaAlResponder: boolean;
+  /** v11 — El aviso del turno pedido que reemplaza al «quedó confirmada» del agente; null = el del agente. */
+  mensajeTurnoPedido: string | null;
   inmobiliario: boolean;
   cierrePorSinRespuesta: boolean;
   /** El menú de este cliente: orden de Trabajo, nombres y pantallas apagadas. */
@@ -86,6 +90,8 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
   ganadaEnElCierre: false,
   abrirConCadaLead: false,
   fichaEnElChat: true,
+  pausarIaAlResponder: false,
+  mensajeTurnoPedido: null,
   inmobiliario: true,
   cierrePorSinRespuesta: true,
   menu: { trabajo: null, nombres: {}, ocultas: [], interruptorIa: false },
@@ -96,7 +102,7 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
 /** Arma el vocabulario a partir del archivo del cliente. Sin archivo, el de siempre. */
 export function vocabularioDe(
   config:
-    | (Pick<ConfigCliente, "oportunidad" | "inmobiliario"> & Partial<Pick<ConfigCliente, "menu" | "inicio" | "chat" | "bandeja">>)
+    | (Pick<ConfigCliente, "oportunidad" | "inmobiliario"> & Partial<Pick<ConfigCliente, "menu" | "inicio" | "chat" | "bandeja" | "agente">>)
     | null
     | undefined
 ): Vocabulario {
@@ -115,7 +121,9 @@ export function vocabularioDe(
   };
   const o = config?.oportunidad;
   const fichaEnElChat = config?.chat?.ficha ?? true;
-  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, bandeja };
+  const pausarIaAlResponder = config?.chat?.pausarIaAlResponder ?? false;
+  const mensajeTurnoPedido = config?.agente?.turnoPedido ?? null;
+  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, pausarIaAlResponder, mensajeTurnoPedido, bandeja };
   const estados = o.estados.map((e) => ({ value: e.estado, label: e.nombre }));
   const visibles = new Set(estados.map((e) => e.value));
   const ganadaEnElCierre = Boolean(o.pasoDeCierre);
@@ -137,6 +145,8 @@ export function vocabularioDe(
     ganadaEnElCierre,
     abrirConCadaLead: o.abrirConCadaLead,
     fichaEnElChat,
+    pausarIaAlResponder,
+    mensajeTurnoPedido,
     inmobiliario,
     cierrePorSinRespuesta: o.cierrePorSinRespuesta,
     menu,

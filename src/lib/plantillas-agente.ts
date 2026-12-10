@@ -30,9 +30,17 @@ export function extraerMarcaPlantilla(texto: string): { texto: string; atajo: st
   return { texto: limpio, atajo };
 }
 
-/** El texto final: lo que escribió el agente (si algo) y después la plantilla. */
+/**
+ * El texto final: lo que escribió el agente (si algo) y después la plantilla.
+ * Si el agente ya escribió el texto de la plantilla, no se repite (se veía
+ * la dirección dos veces en el mismo mensaje).
+ */
 export function textoConPlantilla(textoAgente: string, textoPlantilla: string): string {
-  return [textoAgente.trim(), textoPlantilla.trim()].filter(Boolean).join("\n\n");
+  const plano = (t: string) => t.toLowerCase().replace(/[\s.,;:!?¿¡]+/g, " ").trim();
+  const agente = textoAgente.trim();
+  const plantilla = textoPlantilla.trim();
+  if (agente && plantilla && plano(agente).includes(plano(plantilla))) return agente;
+  return [agente, plantilla].filter(Boolean).join("\n\n");
 }
 
 /** La sección del conocimiento del agente con sus plantillas. Vacía si no hay. */
