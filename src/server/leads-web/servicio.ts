@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { z } from "zod";
 import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
@@ -24,6 +25,7 @@ import {
   refDelMensaje,
   VIGENCIA_CLIC_DIAS,
   vieneDeLaWeb,
+  leadWebEntranteSchema,
   type FilaConversion,
   type LeadWebEntrante,
 } from "@/lib/leads-web";
@@ -240,9 +242,19 @@ async function vincular(
   lead: FilaLead,
   destino: { contactId: string; conversationId?: string | null; oportunidadId?: string | null },
   vinculo: "codigo" | "nombre" | "manual",
-  at: Date
+  at: Date,
+  /** Un registro viejo de la planilla: se ata al contacto, sin tocar la oportunidad de hoy ni sus etapas. */
+  historico = false
 ): Promise<void> {
   const db = getDb();
+  if (historico) {
+    await db
+      .update(schema.leadWeb)
+      .set({ contactId: destino.contactId, conversationId: destino.conversationId ?? lead.conversationId, vinculo, vinculadoAt: at, updatedAt: new Date() })
+      .where(eq(schema.leadWeb.id, lead.id));
+    await marcarGoogleAdsDelContacto(organizationId, destino.contactId);
+    return;
+  }
   const op = destino.oportunidadId
     ? ((await db
         .select()
@@ -412,7 +424,7 @@ export async function marcarGoogleAdsDelContacto(organizationId: string, contact
  */
 export async function vincularPendientes(
   organizationId: string,
-  opciones: { leadId?: string; dias?: number } = {}
+  opciones: { leadId?: string; dias?: number; historico?: boolean } = {}
 ): Promise<Array<{ ref: string; nombre: string; conversationId: string }>> {
   const db = getDb();
   const desde = new Date(Date.now() - (opciones.dias ?? VIGENCIA_CLIC_DIAS) * DIA);
@@ -474,10 +486,102 @@ export async function vincularPendientes(
       .map((f) => ({ conversationId: f.conversationId, contactId: f.contactId, texto: f.texto ?? "", perfil: f.perfil, at: f.at! }));
     const elegido = elegirMensaje(lead, candidatos);
     if (!elegido) continue;
-    await vincular(organizationId, lead, { contactId: elegido.contactId, conversationId: elegido.conversationId }, "nombre", elegido.at);
+    await vincular(organizationId, lead, { contactId: elegido.contactId, conversationId: elegido.conversationId }, "nombre", elegido.at, opciones.historico);
     atados.push({ ref: lead.ref, nombre: `${lead.nombre} ${lead.apellido}`.trim(), conversationId: elegido.conversationId });
   }
   return atados;
+}
+
+/** Una fila de la planilla que usaba la recepción antes del CRM. */
+export const filaDePlanillaSchema = leadWebEntranteSchema.extend({
+  /** Cuándo entró (ISO con zona). */
+  fecha: z.string().datetime({ offset: true }),
+  /** Hasta qué etapa llegó según la planilla. */
+  etapa: z.enum(["recibido", "conoce_informacion", "visito", "reservo", "compro"]),
+  /** Valor de Confirmado y de Asiste (centavos), si se sabe. */
+  valorCentavos: z.number().int().min(0).nullable().optional(),
+});
+export type FilaDePlanilla = z.infer<typeof filaDePlanillaSchema>;
+
+/**
+ * 073 — Importa los registros de la planilla de la recepción (antes del CRM):
+ * guarda cada uno con su fecha, sus etapas como conversiones (Google Ads las
+ * lee del archivo si el clic tiene menos de 90 días) y lo ata a su contacto
+ * por teléfono o por el «Hola, soy …» de la historia importada. Los códigos
+ * que el CRM ya tiene no se tocan. Re-ejecutable.
+ */
+export async function importarPlanilla(organizationId: string, filas: FilaDePlanilla[]) {
+  const db = getDb();
+  let nuevos = 0;
+  let porTelefono = 0;
+  let porNombre = 0;
+  for (const f of filas) {
+    const ref = f.id.trim().toUpperCase();
+    const clic = identificadorDeClic(f.click_id);
+    const hayClic = Boolean(clic.gclid || clic.gbraid || clic.wbraid);
+    const origenWeb = f.origen?.trim() || null;
+    const fecha = new Date(f.fecha);
+    const vacioANull = (v: string | undefined) => (v?.trim() ? v.trim() : null);
+    const [lead] = await db
+      .insert(schema.leadWeb)
+      .values({
+        id: newId("leadWeb"),
+        organizationId,
+        ref,
+        nombre: f.nombre.trim(),
+        apellido: (f.apellido ?? "").trim(),
+        canal: canalDeLaWeb(f.canal),
+        origenWeb,
+        origen: await origenDelCrm(organizationId, origenWeb, hayClic),
+        boton: vacioANull(f.boton),
+        motivo: vacioANull(f.motivo),
+        ...clic,
+        campana: vacioANull(f.campana),
+        palabraClave: vacioANull(f.keyword),
+        gaCid: vacioANull(f.ga_cid),
+        createdAt: fecha,
+        updatedAt: new Date(),
+      })
+      .onConflictDoNothing({ target: [schema.leadWeb.organizationId, schema.leadWeb.ref] })
+      .returning();
+    if (!lead) continue;
+    nuevos++;
+    for (const e of etapasHasta(f.etapa)) {
+      await db
+        .insert(schema.leadWebConversion)
+        .values({
+          id: newId("leadWebConversion"),
+          organizationId,
+          leadWebId: lead.id,
+          oportunidadId: null,
+          etapa: e,
+          ocurrioAt: fecha,
+          valorCentavos: e === "reservo" || e === "compro" ? (f.valorCentavos ?? null) : null,
+        })
+        .onConflictDoNothing({
+          target: [schema.leadWebConversion.organizationId, schema.leadWebConversion.leadWebId, schema.leadWebConversion.etapa],
+        });
+    }
+    // Por teléfono: los últimos 10 dígitos (11 3208-1543 → …1132081543).
+    const digitos = (f.telefono ?? "").replace(/\D/g, "");
+    if (digitos.length >= 10) {
+      const [contacto] = await db
+        .select({ id: schema.contact.id })
+        .from(schema.contact)
+        .where(scoped(schema.contact.organizationId, organizationId, sql`right(regexp_replace(coalesce(${schema.contact.waIdentity}, ''), '[^0-9]', '', 'g'), 10) = ${digitos.slice(-10)}`))
+        .limit(1);
+      if (contacto) {
+        await vincular(organizationId, lead, { contactId: contacto.id }, "manual", fecha, true);
+        porTelefono++;
+        continue;
+      }
+    }
+    if (lead.canal === "whatsapp") {
+      const atados = await vincularPendientes(organizationId, { leadId: lead.id, historico: true });
+      if (atados.length) porNombre++;
+    }
+  }
+  return { recibidos: filas.length, nuevos, porTelefono, porNombre };
 }
 
 /**
