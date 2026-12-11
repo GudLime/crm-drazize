@@ -78,6 +78,7 @@
     "pestanas": [
       "todas",
       "necesitan_respuesta",
+      "no_leidos",
       "cerrados"
     ],
     "etiquetas": true,
