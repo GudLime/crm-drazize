@@ -419,7 +419,8 @@ export function ContactsClient({ reservas = false, turnos = false }: { reservas?
   );
 }
 
-function EditDialog({
+/** También lo abre el panel del chat («Editar contacto»). */
+export function EditDialog({
   contact,
   onClose,
   onSave,

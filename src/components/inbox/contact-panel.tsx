@@ -7,6 +7,7 @@ import {
   Cable,
   ChevronRight,
   Inbox,
+  Pencil,
   Power,
   Trash2,
   UserRound,
@@ -35,6 +36,8 @@ import { OportunidadPanel } from "@/components/ventas/oportunidad-panel";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { PacienteYTurnos } from "@/components/turnos/paciente-turnos";
+import { EditDialog } from "@/components/contacts/contacts-client";
+import type { ContactDto } from "@/lib/types";
 
 
 export function ContactPanel({
@@ -83,6 +86,10 @@ export function ContactPanel({
   // (por despacho o por /api/bot/*) respeta este flag, así que el toggle opera
   // siempre — `externalActive` solo matiza el texto.
   const aiActive = conversation.aiEnabled && !conversation.handoffAt;
+  // Editar el contacto desde el chat (nombre, correo, notas): lo puede hacer
+  // todo el equipo, no solo quien configura.
+  const [contacto, setContacto] = useState<ContactDto | null>(null);
+  const [editando, setEditando] = useState(false);
 
   // Aparte del resto: consultar el /health del cerebro externo puede tardar
   // hasta 2 s, y eso no debe demorar la etapa ni la ficha.
@@ -101,6 +108,7 @@ export function ContactPanel({
       .then((r) => (r.ok ? r.json() : null))
       .catch(() => null);
     if (detail) {
+      setContacto(detail.contact ?? null);
       setNotes(detail.contact?.notes ?? "");
       setFicha(detail.contact?.ficha ?? {});
       setAnuncio(detail.anuncio ?? null);
@@ -173,6 +181,16 @@ export function ContactPanel({
           cabecera va del mismo tono para no dejar una franja más oscura. */}
       <header className="sticky top-0 flex items-center justify-between border-b bg-background px-4 py-3 max-xl:bg-popover">
         <h3 className="kicker text-text-2">Detalles</h3>
+        {contacto && (
+          <button
+            type="button"
+            onClick={() => setEditando(true)}
+            className="ml-auto mr-1 flex items-center gap-1 rounded px-1.5 py-1 text-[12px] text-text-2 hover:bg-accent hover:text-foreground"
+          >
+            <Pencil className="h-3.5 w-3.5" strokeWidth={1.7} />
+            Editar contacto
+          </button>
+        )}
         <button
           onClick={onClose}
           aria-label="Ocultar panel"
@@ -364,6 +382,21 @@ export function ContactPanel({
           contactName={conversation.contact.name}
           onCancel={() => setConfirmingDelete(false)}
           onConfirm={onDeleteConversation}
+        />
+      )}
+      {editando && contacto && (
+        <EditDialog
+          contact={contacto}
+          onClose={() => setEditando(false)}
+          onSave={async (patchBody) => {
+            await fetch(`/api/contacts/${contactId}`, {
+              method: "PATCH",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify(patchBody),
+            }).catch(() => null);
+            setEditando(false);
+            void refetch();
+          }}
         />
       )}
     </div>
