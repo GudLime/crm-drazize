@@ -20,7 +20,7 @@ import { emptyInboxDescription, formatTime, previewText } from "./helpers";
 import { EVENTO_BORRADOR, leerBorrador } from "@/lib/borradores";
 import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/atajos";
 import { hayDialogoAbierto } from "@/components/atajos-globales";
-import { etiquetaVence, necesitaRespuesta, porVencer } from "@/lib/filtros-bandeja";
+import { derivoLaIa, etiquetaVence, necesitaRespuesta, porVencer } from "@/lib/filtros-bandeja";
 import { useVocabulario } from "@/components/vocabulario";
 import type { PestanaBandeja } from "@/lib/motor/config";
 import { Select } from "@/components/ui/select";
@@ -251,7 +251,8 @@ export function ConversationList({
     todas: abiertos,
     cerrados,
     necesitan_respuesta: abiertos.filter((c) => necesitaRespuesta(c)),
-    derivadas: abiertos.filter((c) => c.handoffAt !== null),
+    derivadas: abiertos.filter((c) => derivoLaIa(c)),
+    no_leidos: abiertos.filter((c) => c.unreadCount > 0),
   };
   const NOMBRE_PESTANA: Record<typeof filter, string> = {
     abiertos: "Abiertos",
@@ -259,6 +260,7 @@ export function ConversationList({
     cerrados: "Cerrados",
     necesitan_respuesta: "Necesitan respuesta",
     derivadas: "Derivadas por la IA",
+    no_leidos: "No leídos",
   };
   const visible = porPestana[filter];
   visibleRef.current = visible.map((c) => c.id);
@@ -569,7 +571,9 @@ export function ConversationList({
                 ? "Ningún chat espera respuesta."
                 : !query && nFiltros === 0 && filter === "derivadas"
                   ? "La IA no derivó ningún chat."
-                  : "Sin resultados para este filtro."}
+                  : !query && nFiltros === 0 && filter === "no_leidos"
+                    ? "No hay chats sin leer."
+                    : "Sin resultados para este filtro."}
           </p>
         ) : (
           <ul>
@@ -693,7 +697,7 @@ export function ConversationList({
                             {etiquetaVence(c.windowRemainingMs)}
                           </span>
                         )}
-                        {c.handoffAt && (
+                        {(etiquetas ? derivoLaIa(c) : Boolean(c.handoffAt)) && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-warning-soft bg-warning-tint px-2 py-0.5 text-[11px] text-warning-text">
                             <UserRound className="h-3 w-3" strokeWidth={1.7} />
                             {etiquetas ? "IA derivó" : "Atención humana"}

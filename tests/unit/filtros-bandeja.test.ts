@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { etiquetaVence, POR_VENCER_MS, porVencer } from "@/lib/filtros-bandeja";
+import { derivoLaIa, etiquetaVence, POR_VENCER_MS, porVencer } from "@/lib/filtros-bandeja";
 
 /** 052 — El filtro «Por vencer» y el aviso «Vence en…» de la fila. */
 
@@ -26,5 +26,16 @@ describe("el chip «Vence en…»", () => {
     expect(etiquetaVence(2 * H)).toBe("Vence en 2 h");
     expect(etiquetaVence(45 * 60_000 + 30_000)).toBe("Vence en 45 min");
     expect(etiquetaVence(20_000)).toBe("Vence en menos de 1 min");
+  });
+});
+
+describe("derivoLaIa", () => {
+  const at = "2026-12-11T12:00:00.000Z";
+  it("solo cuando la IA venía conversando y pasó el chat", () => {
+    expect(derivoLaIa({ handoffAt: at, handoffReason: "modelo" })).toBe(true);
+    expect(derivoLaIa({ handoffAt: at, handoffReason: "cliente" })).toBe(true);
+    expect(derivoLaIa({ handoffAt: at, handoffReason: "manual_reply" })).toBe(false);
+    expect(derivoLaIa({ handoffAt: null, handoffReason: "modelo" })).toBe(false);
+    expect(derivoLaIa({ handoffAt: at, handoffReason: null })).toBe(false);
   });
 });

@@ -45,3 +45,14 @@ export function necesitaRespuesta(c: ConUltimos, ahora = Date.now()): boolean {
   if (entrada < ultimo) return false;
   return Boolean(c.handoffAt) || !c.aiEnabled || ahora - entrada >= ESPERA_IA_MS;
 }
+
+/**
+ * Los motivos de derivación en los que la IA venía conversando y le pasó el
+ * chat a una persona. `manual_reply` no: es la secretaría que contestó desde
+ * el teléfono (la IA se pausa, pero no derivó nada).
+ */
+const DERIVA_LA_IA = new Set(["modelo", "cliente", "hostilidad", "error"]);
+
+export function derivoLaIa(c: { handoffAt: string | null; handoffReason?: string | null }): boolean {
+  return Boolean(c.handoffAt) && DERIVA_LA_IA.has(c.handoffReason ?? "");
+}

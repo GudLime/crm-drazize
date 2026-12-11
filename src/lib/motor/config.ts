@@ -382,7 +382,7 @@ const menuSchema = z.object({
  * (Abiertos y Cerrados). `etiquetas` marca cada chat con «IA derivó», «Pide
  * turno» o «Paciente».
  */
-export const PESTANAS_BANDEJA = ["necesitan_respuesta", "derivadas", "todas", "cerrados"] as const;
+export const PESTANAS_BANDEJA = ["necesitan_respuesta", "derivadas", "todas", "no_leidos", "cerrados"] as const;
 export type PestanaBandeja = (typeof PESTANAS_BANDEJA)[number];
 const bandejaSchema = z.object({
   pestanas: z.array(z.enum(PESTANAS_BANDEJA)).min(1).max(PESTANAS_BANDEJA.length).optional(),

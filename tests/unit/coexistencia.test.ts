@@ -140,6 +140,22 @@ describe("leerLoteDeHistoria", () => {
     expect(r.avance).toEqual({ status: "running", progress: 10 });
   });
 
+  it("un mensaje automático de la app (sin `to`, desde el número del negocio) es saliente", () => {
+    const r = leerLoteDeHistoria(
+      lote([
+        {
+          threads: [
+            hilo("5491155554444", [
+              { from: "5491100000000", id: "wamid.BIENVENIDA", timestamp: "1780000000", type: "text", text: { body: "Gracias por comunicarse" } },
+              entrante("wamid.C", 1_780_000_010),
+            ]),
+          ],
+        },
+      ])
+    );
+    expect(r.mensajes.map((m) => m.direction)).toEqual(["out", "in"]);
+  });
+
   it("fase 2 al 100% es `done`; el rechazo del negocio es `declined`", () => {
     expect(leerLoteDeHistoria(lote([{ metadata: { phase: 2, progress: 100 }, threads: [] }])).avance).toEqual({
       status: "done",

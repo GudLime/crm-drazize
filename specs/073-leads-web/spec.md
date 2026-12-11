@@ -87,3 +87,15 @@ planilla «LEADS WEB» y su carga de conversiones offline.
   código, por nombre, «Página Web» sin registro, chat ajeno sin origen, etapas
   con valor e importe sin duplicar, llamada atada a mano, panel, archivo con y
   sin credenciales, etapa apagada y archivo apagado.
+
+## Enmienda 11/12 — Google Ads gana siempre
+
+- El vínculo registro↔chat se busca en los dos sentidos: al entrar el mensaje
+  (como antes) y al entrar el registro (`vincularPendientes`), porque el
+  celular a veces manda el registro después de abrir WhatsApp. También al
+  importar la historia de coexistencia.
+- Quien tiene un registro con clic de anuncio queda con origen Google Ads en
+  todas sus oportunidades desde ese clic (`marcarGoogleAdsDelContacto`),
+  incluidas las que se abren cuando vuelve a pedir turno.
+- Ajustes → Google Ads: «Registros sin chat» repasa todo y lista lo que sigue
+  sin atar (`POST /api/leads-web/repasar`).
