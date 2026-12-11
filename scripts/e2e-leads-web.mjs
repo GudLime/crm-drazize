@@ -355,6 +355,31 @@ try {
   const dirs = await sql`select direction from message where wa_message_id in ${sql([`wamid.073h.${RUN}.1`, `wamid.073h.${RUN}.2`])} order by wa_timestamp`;
   ok("la bienvenida automática de la app queda como saliente", dirs.map((d) => d.direction).join() === "in,out", JSON.stringify(dirs));
 
+  // La planilla de antes del CRM: se importa con su fecha y sus etapas, y se
+  // ata por teléfono. Re-ejecutable.
+  const refQ = `PL-${RUN}Q`;
+  refs.push(refQ);
+  const filaQ = {
+    id: refQ,
+    nombre: "Planilla",
+    apellido: `Vieja ${RUN}`,
+    canal: "WhatsApp",
+    telefono: fromN.slice(-10),
+    origen: "Anuncio Google",
+    click_id: `gclid:GCLID-Q-${RUN}`,
+    fecha: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+    etapa: "compro",
+    valorCentavos: 4_500_000,
+  };
+  r = await api("/api/leads-web/importar", { method: "POST", body: { filas: [filaQ] } });
+  ok("importa la planilla", r.status === 200 && r.json?.nuevos === 1 && r.json?.porTelefono === 1, JSON.stringify(r.json));
+  const lQ = await leadDe(refQ);
+  ok("queda atado por teléfono, con su fecha", lQ?.contact_id === waN.contactId && lQ?.origen === "Google Ads" && Date.now() - new Date(lQ.created_at).getTime() > 19 * 86_400_000, JSON.stringify({ c: lQ?.contact_id, o: lQ?.origen }));
+  const eQ = await etapasDe(refQ);
+  ok("con sus etapas hasta Asiste y el valor", eQ.map((e) => e.etapa).join() === "recibido,conoce_informacion,visito,reservo,compro" && eQ.find((e) => e.etapa === "compro")?.valor_centavos === 4_500_000, JSON.stringify(eQ.map((e) => [e.etapa, e.valor_centavos])));
+  r = await api("/api/leads-web/importar", { method: "POST", body: { filas: [filaQ] } });
+  ok("importar otra vez no duplica", r.json?.nuevos === 0, JSON.stringify(r.json));
+
   // El repaso de Ajustes no rompe nada y lista lo que quedó sin chat.
   r = await api("/api/leads-web/repasar", { method: "POST" });
   ok("el repaso responde", r.status === 200 && Array.isArray(r.json?.sinChat), JSON.stringify(r.json).slice(0, 200));
