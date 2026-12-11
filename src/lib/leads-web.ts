@@ -153,6 +153,45 @@ export function elegirLead<C extends CandidatoLead>(
   return mejor?.c ?? null;
 }
 
+export type MensajeCandidato = {
+  conversationId: string;
+  contactId: string;
+  texto: string;
+  /** El nombre del perfil de WhatsApp del contacto. */
+  perfil: string | null;
+  at: Date;
+};
+
+/**
+ * El otro sentido de `elegirLead`: el registro de la web ya está y se busca el
+ * chat que le corresponde entre los «Hola, soy …, vengo de la página web».
+ * Sirve cuando el registro llega después del mensaje (el celular frenó el
+ * envío al abrir WhatsApp) o cuando el chat entró como historia importada.
+ * Mismos puntos que `elegirLead`; en un empate, el mensaje más cercano.
+ */
+export function elegirMensaje<M extends MensajeCandidato>(
+  lead: { nombre: string; apellido: string; motivo: string | null; createdAt: Date },
+  mensajes: readonly M[]
+): M | null {
+  const completo = `${lead.nombre} ${lead.apellido}`;
+  let mejor: { m: M; puntos: number; distancia: number } | null = null;
+  for (const m of mensajes) {
+    if (!vieneDeLaWeb(m.texto)) continue;
+    const nombre = nombreDelMensaje(m.texto);
+    const porMensaje = nombre ? parecidoDeNombres(completo, nombre) : 0;
+    const porPerfil = m.perfil ? parecidoDeNombres(completo, m.perfil) : 0;
+    let puntos = porMensaje >= 2 ? porMensaje * 10 : porPerfil >= 2 ? porPerfil * 5 : 0;
+    if (!puntos) continue;
+    const motivo = motivoDelMensaje(m.texto);
+    if (motivo && lead.motivo && normalizar(lead.motivo) === motivo) puntos += 1;
+    const distancia = Math.abs(m.at.getTime() - lead.createdAt.getTime());
+    if (!mejor || puntos > mejor.puntos || (puntos === mejor.puntos && distancia < mejor.distancia)) {
+      mejor = { m, puntos, distancia };
+    }
+  }
+  return mejor?.m ?? null;
+}
+
 /** Las etapas que se le pasan a Google Ads, en orden del embudo. */
 export const ETAPAS_GOOGLE: readonly EstadoOportunidad[] = ["recibido", "conoce_informacion", "visito", "reservo", "compro"];
 

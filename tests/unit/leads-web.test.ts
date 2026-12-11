@@ -9,6 +9,7 @@ import {
   etapasHasta,
   filaDeEjemplo,
   elegirLead,
+  elegirMensaje,
   identificadorDeClic,
   motivoDelMensaje,
   origenQueQueda,
@@ -214,5 +215,37 @@ describe("acumulativo", () => {
     expect(orderIdDe("AZ-R3CA5E", "visito")).toBe("AZ-R3CA5E-PRE");
     expect(orderIdDe("AZ-R3CA5E", "conoce_informacion")).toBe("AZ-R3CA5E-INFO");
     expect(orderIdDe("AZ-R3CA5E", "recibido")).toBe("AZ-R3CA5E-REC");
+  });
+});
+
+describe("elegirMensaje", () => {
+  const lead = { nombre: "Brenda", apellido: "Merlo", motivo: null, createdAt: new Date("2026-12-11T16:36:00Z") };
+  const msg = (id: string, texto: string, at: string, perfil: string | null = null) => ({
+    conversationId: id,
+    contactId: `ct_${id}`,
+    texto,
+    perfil,
+    at: new Date(at),
+  });
+  it("encuentra el chat aunque el registro haya llegado después del mensaje", () => {
+    const m = elegirMensaje({ ...lead, createdAt: new Date("2026-12-11T16:40:00Z") }, [
+      msg("a", "Hola, soy Brenda Merlo, vengo de la página web. Quiero consultar por un turno. Motivo: ciático", "2026-12-11T16:37:38Z"),
+    ]);
+    expect(m?.conversationId).toBe("a");
+  });
+  it("descarta mensajes que no son de la web o con otro nombre", () => {
+    expect(
+      elegirMensaje(lead, [
+        msg("a", "Hola, soy Brenda Merlo, quería un turno", "2026-12-11T16:37:00Z"),
+        msg("b", "Hola, soy Ana Gómez, vengo de la página web.", "2026-12-11T16:37:00Z", "Brenda"),
+      ])
+    ).toBeNull();
+  });
+  it("con dos chats del mismo nombre, el más cercano", () => {
+    const m = elegirMensaje(lead, [
+      msg("lejos", "Hola, soy Brenda Merlo, vengo de la página web.", "2026-12-12T10:00:00Z"),
+      msg("cerca", "Hola, soy Brenda Merlo, vengo de la página web.", "2026-12-11T16:38:00Z"),
+    ]);
+    expect(m?.conversationId).toBe("cerca");
   });
 });

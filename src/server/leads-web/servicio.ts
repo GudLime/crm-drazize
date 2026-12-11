@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-import { and, desc, eq, gte, inArray, isNull, lte, or } from "drizzle-orm";
+import { and, asc, desc, eq, gte, ilike, inArray, isNull, lte, ne, or, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { newId } from "@/lib/db/ids";
 import { scoped } from "@/lib/db/tenant";
@@ -9,6 +9,8 @@ import {
   clicParaGoogle,
   conversionesConfiguradas,
   elegirLead,
+  elegirMensaje,
+  esGoogleAds,
   etapasHasta,
   filaDeEjemplo,
   motivoDelMensaje,
@@ -176,7 +178,16 @@ export async function registrarLeadWeb(organizationId: string, d: LeadWebEntrant
     .values({ id: newId("leadWeb"), organizationId, ref, ...fila })
     .onConflictDoNothing({ target: [schema.leadWeb.organizationId, schema.leadWeb.ref] })
     .returning({ id: schema.leadWeb.id });
-  if (insertada[0]) return "nuevo";
+  if (insertada[0]) {
+    // El celular a veces manda el registro DESPUÉS de abrir WhatsApp: si el
+    // mensaje ya entró, se ata ahora. Contexto: si falla, el registro queda.
+    try {
+      await vincularPendientes(organizationId, { leadId: insertada[0].id });
+    } catch (err) {
+      console.warn(`[leads-web] no se buscó el chat de ${ref}:`, err instanceof Error ? err.message : err);
+    }
+    return "nuevo";
+  }
   // El mismo código otra vez, ahora con clic de anuncio: gana Google Ads.
   if (hayClic) {
     await db
@@ -192,6 +203,8 @@ export async function registrarLeadWeb(organizationId: string, d: LeadWebEntrant
           isNull(schema.leadWeb.wbraid)
         )
       );
+    const lead = await leadPorRef(organizationId, ref);
+    if (lead?.contactId) await marcarGoogleAdsDelContacto(organizationId, lead.contactId);
   }
   return "repetido";
 }
@@ -248,6 +261,7 @@ async function vincular(
       updatedAt: new Date(),
     })
     .where(eq(schema.leadWeb.id, lead.id));
+  await marcarGoogleAdsDelContacto(organizationId, destino.contactId);
   if (!op) return;
   await aplicarOrigen(organizationId, op.id, op.origen, lead.origen);
   const vinculado = { ...lead, oportunidadId: op.id };
@@ -354,6 +368,159 @@ export async function vincularPorMensaje(input: {
     if (origen) await getDb().update(schema.oportunidad).set({ origen }).where(eq(schema.oportunidad.id, op.id));
   }
   return "web";
+}
+
+/**
+ * Google Ads gana siempre (los honorarios del consultorio se cobran por los
+ * pacientes de los anuncios): si el contacto tiene un registro de la web con
+ * clic de anuncio, todas sus oportunidades desde ese clic quedan con origen
+ * Google Ads, pise lo que pise. Devuelve cuántas cambió.
+ */
+export async function marcarGoogleAdsDelContacto(organizationId: string, contactId: string): Promise<number> {
+  const db = getDb();
+  const leads = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, eq(schema.leadWeb.contactId, contactId)))
+    .orderBy(asc(schema.leadWeb.createdAt));
+  const deAnuncio = leads.filter((l) => l.gclid || l.gbraid || l.wbraid || esGoogleAds(l.origen));
+  const primero = deAnuncio[0];
+  if (!primero) return 0;
+  const nombre = deAnuncio.find((l) => esGoogleAds(l.origen))?.origen ?? "Google Ads";
+  const cambiadas = await db
+    .update(schema.oportunidad)
+    .set({ origen: nombre })
+    .where(
+      scoped(
+        schema.oportunidad.organizationId,
+        organizationId,
+        eq(schema.oportunidad.contactId, contactId),
+        // Un día de margen: escribió por su cuenta y a la hora llegó por el anuncio.
+        gte(schema.oportunidad.createdAt, new Date(primero.createdAt.getTime() - DIA)),
+        or(isNull(schema.oportunidad.origen), ne(schema.oportunidad.origen, nombre))
+      )
+    )
+    .returning({ id: schema.oportunidad.id });
+  return cambiadas.length;
+}
+
+/**
+ * Ata los registros de WhatsApp de la web que todavía no tienen chat,
+ * buscando el «Hola, soy …, vengo de la página web» entre los mensajes que
+ * entraron hasta 24 h después (también los de la historia importada). Lo usan
+ * el alta de cada registro, la importación de la historia y Ajustes.
+ */
+export async function vincularPendientes(
+  organizationId: string,
+  opciones: { leadId?: string; dias?: number } = {}
+): Promise<Array<{ ref: string; nombre: string; conversationId: string }>> {
+  const db = getDb();
+  const desde = new Date(Date.now() - (opciones.dias ?? VIGENCIA_CLIC_DIAS) * DIA);
+  const pendientes = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.canal, "whatsapp"),
+        isNull(schema.leadWeb.contactId),
+        opciones.leadId ? eq(schema.leadWeb.id, opciones.leadId) : gte(schema.leadWeb.createdAt, desde)
+      )
+    )
+    .orderBy(asc(schema.leadWeb.createdAt));
+  const atados: Array<{ ref: string; nombre: string; conversationId: string }> = [];
+  for (const lead of pendientes) {
+    const filas = await db
+      .select({
+        conversationId: schema.message.conversationId,
+        contactId: schema.conversation.contactId,
+        texto: schema.message.text,
+        perfil: schema.contact.name,
+        at: schema.message.waTimestamp,
+      })
+      .from(schema.message)
+      .innerJoin(schema.conversation, eq(schema.conversation.id, schema.message.conversationId))
+      .innerJoin(schema.contact, eq(schema.contact.id, schema.conversation.contactId))
+      .where(
+        scoped(
+          schema.message.organizationId,
+          organizationId,
+          eq(schema.message.direction, "in"),
+          ilike(schema.message.text, "%vengo de la p_gina web%"),
+          gte(schema.message.waTimestamp, new Date(lead.createdAt.getTime() - 10 * 60_000)),
+          lte(schema.message.waTimestamp, new Date(lead.createdAt.getTime() + VENTANA_NOMBRE_MS))
+        )
+      )
+      .limit(200);
+    if (!filas.length) continue;
+    // No le roba el chat a otro registro reciente del mismo contacto.
+    const contactos = [...new Set(filas.map((f) => f.contactId))];
+    const yaAtados = await db
+      .select({ contactId: schema.leadWeb.contactId })
+      .from(schema.leadWeb)
+      .where(
+        scoped(
+          schema.leadWeb.organizationId,
+          organizationId,
+          inArray(schema.leadWeb.contactId, contactos),
+          gte(schema.leadWeb.createdAt, new Date(lead.createdAt.getTime() - VENTANA_NOMBRE_MS)),
+          lte(schema.leadWeb.createdAt, new Date(lead.createdAt.getTime() + VENTANA_NOMBRE_MS))
+        )
+      );
+    const ocupados = new Set(yaAtados.map((y) => y.contactId));
+    const candidatos = filas
+      .filter((f) => !ocupados.has(f.contactId) && f.at)
+      .map((f) => ({ conversationId: f.conversationId, contactId: f.contactId, texto: f.texto ?? "", perfil: f.perfil, at: f.at! }));
+    const elegido = elegirMensaje(lead, candidatos);
+    if (!elegido) continue;
+    await vincular(organizationId, lead, { contactId: elegido.contactId, conversationId: elegido.conversationId }, "nombre", elegido.at);
+    atados.push({ ref: lead.ref, nombre: `${lead.nombre} ${lead.apellido}`.trim(), conversationId: elegido.conversationId });
+  }
+  return atados;
+}
+
+/**
+ * Repaso completo (Ajustes → Google Ads): ata los registros pendientes y
+ * vuelve a marcar Google Ads en todos los contactos que llegaron por un anuncio.
+ */
+export async function repasarLeads(organizationId: string) {
+  const atados = await vincularPendientes(organizationId);
+  const conClic = await getDb()
+    .selectDistinct({ contactId: schema.leadWeb.contactId })
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        or(
+          sql`${schema.leadWeb.gclid} is not null`,
+          sql`${schema.leadWeb.gbraid} is not null`,
+          sql`${schema.leadWeb.wbraid} is not null`
+        )
+      )
+    );
+  let oportunidades = 0;
+  for (const { contactId } of conClic) {
+    if (contactId) oportunidades += await marcarGoogleAdsDelContacto(organizationId, contactId);
+  }
+  const pendientes = await getDb()
+    .select({ ref: schema.leadWeb.ref, nombre: schema.leadWeb.nombre, apellido: schema.leadWeb.apellido, createdAt: schema.leadWeb.createdAt, gclid: schema.leadWeb.gclid, gbraid: schema.leadWeb.gbraid, wbraid: schema.leadWeb.wbraid, canal: schema.leadWeb.canal })
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, isNull(schema.leadWeb.contactId)))
+    .orderBy(desc(schema.leadWeb.createdAt))
+    .limit(100);
+  return {
+    atados,
+    oportunidadesMarcadas: oportunidades,
+    sinChat: pendientes.map((p) => ({
+      ref: p.ref,
+      nombre: `${p.nombre} ${p.apellido}`.trim(),
+      canal: p.canal,
+      createdAt: p.createdAt.toISOString(),
+      conClic: Boolean(p.gclid || p.gbraid || p.wbraid),
+    })),
+  };
 }
 
 /** La recepción eligió, al cargar un turno, la llamada de la web que le corresponde. */
@@ -464,6 +631,9 @@ export async function alCambiarEtapa(input: {
   at: Date;
 }): Promise<void> {
   try {
+    // Quien alguna vez entró por un anuncio queda en Google Ads en cada
+    // oportunidad nueva (vuelve a pedir turno meses después, por ejemplo).
+    if (input.contactId) await marcarGoogleAdsDelContacto(input.organizationId, input.contactId);
     if (!ETAPAS_GOOGLE.includes(input.etapa as EstadoOportunidad)) return;
     const db = getDb();
     const desde = new Date(input.at.getTime() - VIGENCIA_CLIC_DIAS * DIA);

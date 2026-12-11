@@ -17,6 +17,11 @@ import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 
 type Conversion = { etapa: string; nombre: string; activa: boolean };
 type Ultima = { ref: string; nombre: string; etapa: string; ocurrioAt: string; valorCentavos: number | null; conClic: boolean };
+type Repaso = {
+  atados: { ref: string; nombre: string; conversationId: string }[];
+  oportunidadesMarcadas: number;
+  sinChat: { ref: string; nombre: string; canal: string; createdAt: string; conClic: boolean }[];
+};
 type Datos = {
   endpointWeb: string;
   sitios: string;
@@ -73,6 +78,8 @@ export function GoogleAdsClient() {
   const [sitios, setSitios] = useState("");
   const [conversiones, setConversiones] = useState<Conversion[]>([]);
   const [guardando, setGuardando] = useState(false);
+  const [repasando, setRepasando] = useState(false);
+  const [repaso, setRepaso] = useState<Repaso | null>(null);
 
   const cargar = useCallback(async () => {
     const res = await fetch("/api/leads-web/ajustes").catch(() => null);
@@ -101,6 +108,15 @@ export function GoogleAdsClient() {
     setGuardando(false);
     if (!res?.ok) return avisar("No se pudo guardar", "error");
     avisar(aviso);
+    await cargar();
+  }
+
+  async function repasar() {
+    setRepasando(true);
+    const res = await fetch("/api/leads-web/repasar", { method: "POST" }).catch(() => null);
+    setRepasando(false);
+    if (!res?.ok) return avisar("No se pudo repasar", "error");
+    setRepaso((await res.json()) as Repaso);
     await cargar();
   }
 
@@ -226,6 +242,50 @@ export function GoogleAdsClient() {
               Guardar
             </Button>
           </div>
+        </CardContent>
+      </Card>
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Registros sin chat</CardTitle>
+          <CardDescription>
+            Busca el chat de cada persona que escribió desde la web y todavía no quedó atada, y vuelve a marcar Google Ads
+            en todos los que llegaron por un anuncio. El CRM lo hace solo; esto sirve para revisar.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-3">
+          <Button variant="outline" onClick={() => void repasar()} disabled={repasando}>
+            {repasando ? "Buscando…" : "Buscar sus chats"}
+          </Button>
+          {repaso && (
+            <div className="space-y-2 text-sm">
+              <p>
+                {repaso.atados.length === 1 ? "Se ató 1 chat" : `Se ataron ${repaso.atados.length} chats`}
+                {repaso.atados.length > 0 && `: ${repaso.atados.map((a) => a.nombre).join(", ")}`}.{" "}
+                {repaso.oportunidadesMarcadas > 0 &&
+                  `${repaso.oportunidadesMarcadas} ${repaso.oportunidadesMarcadas === 1 ? "turno pasó" : "turnos pasaron"} a Google Ads.`}
+              </p>
+              {repaso.sinChat.length === 0 ? (
+                <p className="text-text-3">No quedan registros sin chat.</p>
+              ) : (
+                <ul className="divide-y">
+                  {repaso.sinChat.map((r) => (
+                    <li key={r.ref} className="flex items-baseline justify-between gap-3 py-2">
+                      <span className="min-w-0 truncate">
+                        {r.nombre}
+                        <span className="text-text-3">
+                          {" "}
+                          · {r.canal === "llamada" ? "llamada" : "WhatsApp"}
+                          {r.conClic ? " · con clic de anuncio" : ""}
+                        </span>
+                      </span>
+                      <span className="shrink-0 text-text-3">{cuando(r.createdAt)}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
         </CardContent>
       </Card>
 

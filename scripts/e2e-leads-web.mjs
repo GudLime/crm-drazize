@@ -113,6 +113,7 @@ const utc = (fecha, hora) => {
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const refs = [];
 const nombres = [];
+const contactosExtra = [];
 let conectoWa = false;
 let org = "";
 
@@ -279,6 +280,86 @@ try {
   await espera(1500);
   ok("un chat que no viene de la web queda sin origen", !(await opDe(wa4.contactId))?.origen);
 
+  // El registro llega DESPUÉS del mensaje (el celular frenó el envío al abrir
+  // WhatsApp): queda en Página Web y, al llegar el registro, pasa a Google Ads.
+  const N = lead("N", { nombre: "Tardía", apellido: `Merlo ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-N-${RUN}` });
+  const nN = `Web N ${RUN}`;
+  const waN = await escribe(nN, `Hola, soy Tardía Merlo ${RUN}, vengo de la página web. Quiero consultar por un turno. Motivo: el ciático de mi papá`);
+  const fromN = ultimoFrom;
+  await hasta(async () => (await opDe(waN.contactId))?.origen);
+  ok("antes del registro, Página Web", (await opDe(waN.contactId))?.origen === "Página Web", JSON.stringify(await opDe(waN.contactId)));
+  ok("el registro llega después del mensaje", (await desdeLaWeb(endpoint, N)) === 201);
+  const lN = await leadDe(N.id);
+  ok("lo ata al llegar", lN?.contact_id === waN.contactId && lN?.vinculo === "nombre", JSON.stringify({ c: lN?.contact_id, v: lN?.vinculo }));
+  ok("y la oportunidad pasa a Google Ads", (await opDe(waN.contactId))?.origen === "Google Ads", JSON.stringify(await opDe(waN.contactId)));
+
+  // Vuelve meses después a pedir otro turno: la oportunidad nueva también es Google Ads.
+  const opN = await opDe(waN.contactId);
+  await sql`update oportunidad set estado = 'perdido', cerrada_at = now(), updated_at = now() where id = ${opN.id}`;
+  await escribe(nN, "Hola, quería pedir otro turno", fromN);
+  const opN2 = await hasta(async () => {
+    const o = await opDe(waN.contactId);
+    return o && o.id !== opN.id ? o : null;
+  });
+  ok("vuelve: se abre una oportunidad nueva", Boolean(opN2), JSON.stringify(opN2));
+  ok("y nace en Google Ads", (await hasta(async () => ((await opDe(waN.contactId))?.origen === "Google Ads" ? true : null))) === true, JSON.stringify(await opDe(waN.contactId)));
+
+  // Coexistencia: el chat que abrió la web antes de conectar el número entra
+  // como historia. Se guarda con su fecha, la bienvenida automática de la app
+  // queda como saliente y el registro se ata igual.
+  const P = lead("P", { nombre: "Historia", apellido: `Previa ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-P-${RUN}` });
+  ok("entra un registro antes de conectar el número", (await desdeLaWeb(endpoint, P)) === 201);
+  await sql`update lead_web set created_at = now() - interval '3 hours' where organization_id = ${org} and ref = ${P.id}`;
+  const fromP = `54911${String(Date.now()).slice(-6)}9`;
+  const tsP = Math.floor(Date.now() / 1000) - 3 * 3600 + 60;
+  const historia = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [
+      {
+        id: "WABA-073",
+        changes: [
+          {
+            field: "history",
+            value: {
+              messaging_product: "whatsapp",
+              metadata: { display_phone_number: "5491100000000", phone_number_id: pn },
+              history: [
+                {
+                  metadata: { phase: 0, chunk_order: 1, progress: 100 },
+                  threads: [
+                    {
+                      id: fromP,
+                      messages: [
+                        { from: fromP, id: `wamid.073h.${RUN}.1`, timestamp: String(tsP), type: "text", text: { body: `Hola, soy Historia Previa ${RUN}, vengo de la página web. Quiero consultar por un turno.` } },
+                        { from: "5491100000000", id: `wamid.073h.${RUN}.2`, timestamp: String(tsP + 2), type: "text", text: { body: "Gracias por comunicarse con el consultorio" } },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    ],
+  });
+  ok("el webhook de la historia entra", (await postWa(historia)) === 200);
+  const lP = await hasta(async () => {
+    const l = await leadDe(P.id);
+    return l?.contact_id ? l : null;
+  });
+  if (lP?.contact_id) contactosExtra.push(lP.contact_id);
+  ok("la historia se ata a su registro", Boolean(lP?.contact_id), JSON.stringify({ c: lP?.contact_id }));
+  const [convP] = lP ? await sql`select last_message_at from conversation where contact_id = ${lP.contact_id}` : [];
+  ok("la conversación de la historia queda con fecha", Boolean(convP?.last_message_at), JSON.stringify(convP));
+  const dirs = await sql`select direction from message where wa_message_id in ${sql([`wamid.073h.${RUN}.1`, `wamid.073h.${RUN}.2`])} order by wa_timestamp`;
+  ok("la bienvenida automática de la app queda como saliente", dirs.map((d) => d.direction).join() === "in,out", JSON.stringify(dirs));
+
+  // El repaso de Ajustes no rompe nada y lista lo que quedó sin chat.
+  r = await api("/api/leads-web/repasar", { method: "POST" });
+  ok("el repaso responde", r.status === 200 && Array.isArray(r.json?.sinChat), JSON.stringify(r.json).slice(0, 200));
+  ok("el de hace más de 24 h sigue sin chat", r.json?.sinChat?.some((x) => x.ref === L.id));
+
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
   ok("pasa a Conoce información", r.status === 200, JSON.stringify(r.json));
@@ -397,6 +478,7 @@ try {
   const contactos = nombres.length
     ? (await sql`select id from contact where organization_id = ${org} and name in ${sql(nombres)}`).map((c) => c.id)
     : [];
+  contactos.push(...contactosExtra);
   if (refs.length) await sql`delete from lead_web where organization_id = ${org} and ref in ${sql(refs)}`;
   if (contactos.length) {
     const ops = await sql`delete from turno where contact_id in ${sql(contactos)} returning oportunidad_id`;

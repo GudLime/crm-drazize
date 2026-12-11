@@ -212,6 +212,7 @@ export function leerLoteDeHistoria(raw: unknown): LoteDeHistoria {
   if (!parsed.success) return { mensajes: [], avance: null };
   const mensajes: MensajeDeHistoria[] = [];
   let avance: LoteDeHistoria["avance"] = null;
+  const negocio = (parsed.data.metadata?.display_phone_number ?? "").replace(/\D/g, "");
 
   for (const bloque of parsed.data.history ?? []) {
     const errores = bloque.errors ?? [];
@@ -245,8 +246,12 @@ export function leerLoteDeHistoria(raw: unknown): LoteDeHistoria {
         if (!TIPOS_DE_HISTORIA.has(msg.type)) continue;
         const waTimestamp = fechaDe(msg.timestamp);
         if (!waTimestamp) continue;
-        // `to` solo viene en lo que mandó el negocio (la guía de Meta).
-        const direction = msg.to ? "out" : "in";
+        // `to` solo viene en lo que mandó el negocio (la guía de Meta). Los
+        // mensajes automáticos de la app (bienvenida, ausencia) a veces llegan
+        // sin `to`: si `from` es el número del negocio, también los mandó él.
+        const desde = (msg.from ?? "").replace(/\D/g, "");
+        const delNegocio = Boolean(negocio && desde && desde.slice(-8) === negocio.slice(-8));
+        const direction = msg.to || delNegocio ? "out" : "in";
         const text =
           msg.text?.body ??
           msg.image?.caption ??
@@ -326,7 +331,10 @@ export async function processHistoryValue(raw: unknown): Promise<void> {
       await db
         .update(schema.conversation)
         .set({
-          lastMessageAt: sql`greatest(coalesce(${schema.conversation.lastMessageAt}, ${m.waTimestamp}), ${m.waTimestamp})`,
+          // La fecha va como texto con cast: el driver no acepta un Date
+          // suelto dentro de una expresión sql (fallaba y la conversación
+          // quedaba sin fecha).
+          lastMessageAt: sql`greatest(coalesce(${schema.conversation.lastMessageAt}, ${m.waTimestamp.toISOString()}::timestamp), ${m.waTimestamp.toISOString()}::timestamp)`,
           updatedAt: new Date(),
         })
         .where(eq(schema.conversation.id, conversationId));
@@ -343,6 +351,20 @@ export async function processHistoryValue(raw: unknown): Promise<void> {
 
   if (lote.avance) {
     await actualizarAvanceDelHistorial(organizationId, lote.avance);
+  }
+
+  // 073 — Un chat que abrió la web antes de conectar el número entra como
+  // historia: se busca su registro para que el origen (Google Ads) no se pierda.
+  if (tocadas.size > 0) {
+    try {
+      const { leadsWebEnabled } = await import("@/server/leads-web/flag");
+      if (leadsWebEnabled()) {
+        const { vincularPendientes } = await import("@/server/leads-web/servicio");
+        await vincularPendientes(organizationId);
+      }
+    } catch (err) {
+      console.warn("[coexistencia] no se buscaron los registros de la web:", err instanceof Error ? err.message : err);
+    }
   }
 }
 
