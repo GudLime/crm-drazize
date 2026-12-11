@@ -484,10 +484,18 @@ export function NuevoEnAgenda({
   const [error, setError] = useState<string | null>(null);
   const [enviando, setEnviando] = useState(false);
 
+  // Día y hora se pueden mover a mano: la recepción acomoda un turno donde
+  // quiera, aunque no caiga en la grilla ni en el horario del doctor.
+  const [fecha, setFecha] = useState(borrador.fecha);
+  const [hora, setHora] = useState(() => aHoraInput(borrador.desde));
+  const desde = (() => {
+    const [h, m] = hora.split(":").map(Number);
+    return Number.isFinite(h) && Number.isFinite(m) ? h! * 60 + m! : borrador.desde;
+  })();
   const tipo = tipos.find((t) => t.id === tipoId);
   const rango = borrador.hasta !== null ? borrador.hasta - borrador.desde : null;
   const duracion = rango ?? (tipo ? duracionCon(tipo, profesionalId) : 30);
-  const cuando = `${conMayuscula(fechaLarga(borrador.fecha))} · ${aHora(borrador.desde)} a ${aHora(borrador.desde + duracion)}`;
+  const cuando = `${conMayuscula(fechaLarga(fecha))} · ${aHora(desde)} a ${aHora(desde + duracion)}`;
 
   async function darTurno(e: React.FormEvent) {
     e.preventDefault();
@@ -503,7 +511,7 @@ export function NuevoEnAgenda({
         nombre: contacto.name,
         profesionalId,
         tipoId,
-        inicio: instante(borrador.fecha, borrador.desde, zona),
+        inicio: instante(fecha, desde, zona),
         notas: notas.trim() || null,
         origen: origen || null,
         leadWebId: llamadaId,
@@ -516,7 +524,7 @@ export function NuevoEnAgenda({
     if (!res?.ok) return setError(await mensajeDe(res, "No se pudo dar el turno"));
     avisar(sobreturno ? `Sobreturno para ${contacto.name}` : `Turno para ${contacto.name}`);
     onCerrar();
-    await onListo(borrador.fecha);
+    await onListo(fecha);
   }
 
   async function bloquear(e: React.FormEvent) {
@@ -609,6 +617,14 @@ export function NuevoEnAgenda({
                 </label>
               </fieldset>
             )}
+            <div className="grid grid-cols-2 gap-3">
+              <Campo label="Día">
+                <Input type="date" value={fecha} onChange={(e) => e.target.value && setFecha(e.target.value)} />
+              </Campo>
+              <Campo label="Hora">
+                <Input type="time" step={300} value={hora} onChange={(e) => e.target.value && setHora(e.target.value)} />
+              </Campo>
+            </div>
             <Campo label="Doctor">
               <Select
                 value={profesionalId}

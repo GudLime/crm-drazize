@@ -11,6 +11,7 @@ import {
   serializeContact,
 } from "@/server/contacts";
 import { upsertFicha } from "@/server/bot/ficha";
+import { publish } from "@/server/events/bus";
 import { pauseConversations } from "@/server/contacts-import";
 import { cuentaComoAnuncio } from "@/lib/anuncios";
 import {
@@ -118,6 +119,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     )
     .returning();
   if (!updated[0]) return apiError(404, "not_found", "Contacto no encontrado");
+  // El nombre nuevo se ve enseguida en la Bandeja y en el encabezado del chat.
+  if (body.data.name !== undefined) {
+    const convs = await getDb()
+      .select({ id: schema.conversation.id })
+      .from(schema.conversation)
+      .where(scoped(schema.conversation.organizationId, session.organizationId, eq(schema.conversation.contactId, id)));
+    for (const c of convs) publish(session.organizationId, { type: "conversation.updated", data: { conversation: { id: c.id } } });
+  }
   // v4 — Lo que la persona es: va por su puerta.
   if (body.data.tiposContacto !== undefined) {
     await cambiarTiposContacto({
