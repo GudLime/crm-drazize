@@ -89,6 +89,19 @@ export function TeamClient() {
     void refetch();
   }
 
+  const [quitando, setQuitando] = useState<{ id: string; name: string } | null>(null);
+  async function quitar(id: string) {
+    setError(null);
+    const res = await fetch(`/api/settings/team/${id}`, { method: "DELETE" }).catch(() => null);
+    setQuitando(null);
+    if (!res?.ok) {
+      const data = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      setError(data?.error?.message ?? "No se pudo quitar la cuenta");
+      return;
+    }
+    void refetch();
+  }
+
   return (
     <div className="max-w-2xl space-y-6">
       <Card>
@@ -196,6 +209,22 @@ export function TeamClient() {
                   </option>
                 ))}
               </Select>
+            )}
+            {m.role !== "owner" && m.role !== "admin" && (
+              quitando?.id === m.id ? (
+                <span className="flex items-center gap-1.5">
+                  <Button size="sm" variant="destructive" onClick={() => void quitar(m.id)}>
+                    Quitar
+                  </Button>
+                  <Button size="sm" variant="ghost" onClick={() => setQuitando(null)}>
+                    Cancelar
+                  </Button>
+                </span>
+              ) : (
+                <Button size="sm" variant="ghost" aria-label={`Quitar a ${m.name}`} onClick={() => setQuitando({ id: m.id, name: m.name })}>
+                  Quitar
+                </Button>
+              )
             )}
           </div>
         ))}

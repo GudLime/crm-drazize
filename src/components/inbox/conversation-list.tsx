@@ -5,6 +5,7 @@ import { OrigenIcono } from "@/components/ventas/origen-icono";
 import { useIconosDeOrigen } from "@/components/inicio/oportunidades-de-inicio";
 import { colorDeEtapa } from "@/lib/colores-etapa";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
+import { MenuChat } from "@/components/inbox/menu-chat";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useEffect, useRef, useState } from "react";
 import { Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
@@ -122,6 +123,37 @@ export function ConversationList({
   const [query, setQuery] = useState("");
   // v7 — Clic derecho: «Asignar a…».
   const [menuAsignar, setMenuAsignar] = useState<{ contactId: string; nombre: string; x: number; y: number } | null>(null);
+  // Clic derecho para todo el equipo: leído / no leído (y asignar, si administra).
+  const [menuChat, setMenuChat] = useState<{ c: ConversationDto; x: number; y: number } | null>(null);
+  // Lo marcado a mano se ve al instante; el SSE confirma.
+  const [marcadas, setMarcadas] = useState<Record<string, number>>({});
+  // Cuando la lista del servidor ya coincide con lo marcado, manda ella.
+  useEffect(() => {
+    setMarcadas((m) => {
+      const resto = Object.fromEntries(
+        Object.entries(m).filter(([id, n]) => {
+          const c = conversationsProp?.find((x) => x.id === id);
+          return c ? c.unreadCount > 0 !== n > 0 : false;
+        })
+      );
+      return Object.keys(resto).length === Object.keys(m).length ? m : resto;
+    });
+  }, [conversationsProp]);
+  async function marcar(c: ConversationDto, noLeido: boolean) {
+    setMarcadas((m) => ({ ...m, [c.id]: noLeido ? Math.max(c.unreadCount, 1) : 0 }));
+    const res = await fetch(`/api/conversations/${c.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(noLeido ? { markUnread: true } : { markRead: true }),
+    }).catch(() => null);
+    if (!res?.ok) {
+      setMarcadas((m) => {
+        const { [c.id]: _, ...resto } = m;
+        return resto;
+      });
+      avisar("No se pudo marcar el chat", "error");
+    }
+  }
   // v10 — El aviso va al formato global (arriba, centrado).
   const avisar = useAvisoGuardado();
   // 052 (enmienda) — Dos pestañas y un botón «Filtrar» con lo demás.
@@ -211,7 +243,9 @@ export function ConversationList({
   }, []);
 
   const loading = conversationsProp === null;
-  const conversations = conversationsProp ?? [];
+  const conversations = (conversationsProp ?? []).map((c) =>
+    marcadas[c.id] !== undefined ? { ...c, unreadCount: marcadas[c.id]! } : c
+  );
   // Solo NOMBRE y TELÉFONO, como cualquier filtro de contactos. Antes también
   // miraba el preview, y como el agente nombra al dueño en sus propios
   // mensajes, buscar ese nombre devolvía media bandeja. Encima era una
@@ -543,6 +577,21 @@ export function ConversationList({
         )}
       </div>
 
+      {menuChat && (
+        <MenuChat
+          x={menuChat.x}
+          y={menuChat.y}
+          noLeido={(marcadas[menuChat.c.id] ?? menuChat.c.unreadCount) > 0}
+          puedeAsignar={admin}
+          onMarcar={(noLeido) => void marcar(menuChat.c, noLeido)}
+          onAsignar={() => {
+            const { c, x, y } = menuChat;
+            setMenuChat(null);
+            setMenuAsignar({ contactId: c.contact.id, nombre: c.contact.name, x, y });
+          }}
+          onCerrar={() => setMenuChat(null)}
+        />
+      )}
       {menuAsignar && (
         <MenuAsignarChat
           {...menuAsignar}
@@ -593,14 +642,10 @@ export function ConversationList({
                   )}
                   <button
                     onClick={() => onSelect(c.id)}
-                    onContextMenu={
-                      admin
-                        ? (e) => {
-                            e.preventDefault();
-                            setMenuAsignar({ contactId: c.contact.id, nombre: c.contact.name, x: e.clientX, y: e.clientY });
-                          }
-                        : undefined
-                    }
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      setMenuChat({ c, x: e.clientX, y: e.clientY });
+                    }}
                     // 055 — Cuál está abierta, para Alt+J/K y los lectores de pantalla.
                     aria-current={active ? "true" : undefined}
                     className={cn(

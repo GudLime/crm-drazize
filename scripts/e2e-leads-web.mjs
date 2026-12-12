@@ -380,6 +380,23 @@ try {
   r = await api("/api/leads-web/importar", { method: "POST", body: { filas: [filaQ] } });
   ok("importar otra vez no duplica", r.json?.nuevos === 0, JSON.stringify(r.json));
 
+  // Clic derecho en la Bandeja: marcar como no leído y como leído.
+  const [cvN] = await sql`select id from conversation where contact_id = ${waN.contactId} limit 1`;
+  await api(`/api/conversations/${cvN.id}`, { method: "PATCH", body: { markRead: true } });
+  r = await api(`/api/conversations/${cvN.id}`, { method: "PATCH", body: { markUnread: true } });
+  ok("marcar como no leído", r.status === 200 && r.json?.conversation?.unreadCount === 1, JSON.stringify(r.json?.conversation?.unreadCount));
+  r = await api(`/api/conversations/${cvN.id}`, { method: "PATCH", body: { markRead: true } });
+  ok("y otra vez como leído", r.json?.conversation?.unreadCount === 0);
+
+  // Quitar una cuenta del equipo: se va del equipo y se borra su usuario.
+  const mailQ = `quitar-${RUN.toLowerCase()}@prueba.test`;
+  r = await api("/api/settings/team", { method: "POST", body: { name: `Quitar ${RUN}`, email: mailQ, password: "una-clave-larga-123", role: "gestion" } });
+  ok("se crea una cuenta de prueba", r.status === 201, JSON.stringify(r.json));
+  const [mQ] = await sql`select m.id from member m join "user" u on u.id = m.user_id where u.email = ${mailQ}`;
+  r = await api(`/api/settings/team/${mQ?.id}`, { method: "DELETE" });
+  const [uQ] = await sql`select id from "user" where email = ${mailQ}`;
+  ok("quitar la cuenta la borra", r.status === 204 && !uQ, JSON.stringify({ s: r.status, u: uQ }));
+
   // El repaso de Ajustes no rompe nada y lista lo que quedó sin chat.
   r = await api("/api/leads-web/repasar", { method: "POST" });
   ok("el repaso responde", r.status === 200 && Array.isArray(r.json?.sinChat), JSON.stringify(r.json).slice(0, 200));

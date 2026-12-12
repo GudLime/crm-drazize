@@ -240,7 +240,7 @@ export function serializeConversation(
 export async function updateConversation(
   organizationId: string,
   conversationId: string,
-  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean }
+  patch: { aiEnabled?: boolean; reactivate?: boolean; markRead?: boolean; markUnread?: boolean }
 ) {
   const db = getDb();
   const set: Record<string, unknown> = { updatedAt: new Date() };
@@ -255,6 +255,8 @@ export async function updateConversation(
     set.aiEnabled = patch.aiEnabled ?? true;
   }
   if (patch.markRead) set.unreadCount = 0;
+  // Como en WhatsApp: «Marcar como no leído» deja al menos uno sin leer.
+  if (patch.markUnread) set.unreadCount = sql`greatest(${schema.conversation.unreadCount}, 1)`;
 
   const updated = await db
     .update(schema.conversation)
