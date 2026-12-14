@@ -89,6 +89,7 @@
     "pausarIaAlResponder": true
   },
   "agente": {
-    "turnoPedido": "Perfecto, le dejamos pedido el turno para el {turno}. Le pasamos sus datos a la secretaría, que se lo confirma por este medio."
+    "turnoPedido": "Perfecto, le dejamos pedido el turno para el {turno}. Le pasamos sus datos a la secretaría, que se lo confirma por este medio.",
+    "graciaTrasDerivarMin": 5
   }
 }
