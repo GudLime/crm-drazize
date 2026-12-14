@@ -5,6 +5,7 @@ import { ESTADOS_ABIERTOS, iaAtiende } from "@/lib/ventas";
 import { programarLector } from "@/server/lector";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
 import { encolarDespacho } from "@/server/dispatch/outbox";
+import { enGraciaTrasDerivar } from "@/server/bot/gracia";
 import { iniciarWorker, programarTanda } from "@/server/dispatch/worker";
 
 /**
@@ -30,6 +31,8 @@ export async function despacharAlCerebro(
       .select({
         aiEnabled: schema.conversation.aiEnabled,
         handoffAt: schema.conversation.handoffAt,
+        handoffReason: schema.conversation.handoffReason,
+        lastMessageAt: schema.conversation.lastMessageAt,
         isTest: schema.conversation.isTest,
         contactId: schema.conversation.contactId,
       })
@@ -56,7 +59,10 @@ export async function despacharAlCerebro(
     programarLector(organizationId, conversationId);
     // v4 — Cuando no lee el agente, lee el lector: arma la oportunidad sin
     // contestar nada.
-    if (!conv.aiEnabled || conv.handoffAt) return;
+    // Recién derivada por la IA, sigue contestando unos minutos (gracia).
+    if (conv.handoffAt) {
+      if (!(await enGraciaTrasDerivar(organizationId, { id: conversationId, ...conv }))) return;
+    } else if (!conv.aiEnabled) return;
 
     // v11 — Con «hasta», pasada la hora cuenta como apagada.
     const perfil = await leerEncendido(organizationId);

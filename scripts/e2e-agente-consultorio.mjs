@@ -106,8 +106,22 @@ try {
   );
   const [c1] = await sql`select ai_enabled, handoff_at, handoff_resumen from conversation where id = ${cv1}`;
   ok("y la conversación pasa a la secretaría", c1.ai_enabled === false && c1.handoff_at !== null, JSON.stringify(c1));
+  // Gracia (`agente.graciaTrasDerivarMin`): la respuesta del paciente al
+  // «le pasamos su consulta» no queda colgada.
+  r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cv1, text: "Sí, mañana desde las 8 le escribe la secretaría." } });
+  ok("recién derivado, el bot todavía contesta (gracia)", r.status === 200, JSON.stringify(r.json));
+  r = await api(`/api/bot/context?conversationId=${cv1}`, { bot: true });
+  ok("y el cerebro la ve encendida mientras dura", r.json?.conversation?.aiEnabled === true, JSON.stringify(r.json?.conversation));
+  await sql`update conversation set handoff_at = now() - interval '10 minutes', last_message_at = now() - interval '10 minutes' where id = ${cv1}`;
   r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cv1, text: "¿Algo más?" } });
-  ok("después el bot ya no habla en ese chat", r.status === 409 && r.json?.error?.code === "ai_paused", JSON.stringify(r.json));
+  ok("pasada la gracia sin mensajes, el bot ya no habla en ese chat", r.status === 409 && r.json?.error?.code === "ai_paused", JSON.stringify(r.json));
+
+  // 1b. Dentro de la gracia, si escribe una persona, la IA se calla igual.
+  const cvG = await chat(`Paciente Gracia ${RUN}`);
+  await sql`update conversation set handoff_at = now(), handoff_reason = 'modelo', ai_enabled = false where id = ${cvG}`;
+  r = await api(`/api/conversations/${cvG}/messages`, { method: "POST", body: { text: "Hola, soy Carolina." } });
+  r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cvG, text: "Le escribe la secretaría." } });
+  ok("si contestó una persona, no hay gracia", r.status === 409, String(r.status));
 
   // 2. Una respuesta cualquiera del bot pasa igual, y la plantilla no se repite.
   const cv2 = await chat(`Paciente Dos ${RUN}`);

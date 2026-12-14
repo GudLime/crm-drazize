@@ -151,9 +151,29 @@ async function huecos(
   const desdeFecha = q.date ?? hoy;
   const hastaFecha = q.date ?? addDaysISO(hoy, Math.max(0, q.days - 1));
   const dentro = !q.date || (q.date >= hoy && q.date <= hasta);
-  const libres = dentro
+  let libres = dentro
     ? await huecosLibres(organizationId, { config, profesionalIds: pedido.profesionalIds, tipo: pedido.tipo, desdeFecha, hastaFecha, ahora: q.now })
     : [];
+  // Sin fecha pedida y nada en los próximos días (agenda completa o
+  // bloqueada): el reparto arranca en el primer día con lugar, dentro del
+  // horizonte, en vez de volver vacío y que el agente lo dé por lleno.
+  let dias = q.days;
+  if (!q.date && libres.length === 0 && hastaFecha < hasta) {
+    const masAdelante = await huecosLibres(organizationId, {
+      config,
+      profesionalIds: pedido.profesionalIds,
+      tipo: pedido.tipo,
+      desdeFecha: addDaysISO(hastaFecha, 1),
+      hastaFecha: hasta,
+      ahora: q.now,
+    });
+    const primero = masAdelante.map((l) => dayIsoInTz(new Date(l.inicio), zona)).sort()[0];
+    if (primero) {
+      const finDeVentana = addDaysISO(primero, Math.max(0, q.days - 1));
+      libres = masAdelante.filter((l) => dayIsoInTz(new Date(l.inicio), zona) <= finDeVentana);
+      dias = Math.round((Date.parse(`${finDeVentana}T12:00:00Z`) - Date.parse(`${hoy}T12:00:00Z`)) / 86_400_000) + 1;
+    }
+  }
   const nombre = new Map(config.profesionales.map((p) => [p.id, p.nombre]));
   const profesionalDe = new Map<number, string>();
   const todos: AvailableSlot[] = libres.map((l) => {
@@ -172,7 +192,7 @@ async function huecos(
     maxDaysAhead: config.ajustes.anticipacionDias,
     limit: q.limit,
     perDay: q.perDay,
-    days: q.days,
+    days: dias,
     date: q.date,
     candidatosDelDia: q.date ? atiendenEseDia(config, pedido, q.date) : undefined,
   });

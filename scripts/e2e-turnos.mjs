@@ -288,6 +288,20 @@ try {
   r = await bot("/api/bot/profile");
   ok("el agente sabe que Azize no atiende ese día", (r.json?.kb ?? "").includes("Dr. Leandro Azize no atiende el") && (r.json?.kb ?? "").includes("(Congreso)"), (r.json?.kb ?? "").slice(-400));
 
+  // ── Semana bloqueada: el reparto salta al primer día con lugar ─────────
+  const finSemana = sumar(hoyBA(), 6);
+  r = await api("/api/turnos/bloqueos", { method: "POST", body: { profesionalId: null, desdeFecha: hoyBA(), hastaFecha: finSemana, motivo: "Agenda completa" } });
+  const bloqueoSemana = r.json?.bloqueo?.id;
+  ok("bloquea la semana del consultorio", r.status === 201 && Boolean(bloqueoSemana), JSON.stringify(r.json));
+  r = await huecos(otra.conv);
+  const delPrimero = r.json?.slots?.[0]?.startUtc ?? "";
+  ok(
+    "sin fecha pedida, los huecos arrancan después del bloqueo (no vuelve vacío)",
+    r.status === 200 && r.json?.slots?.length > 0 && delPrimero.slice(0, 10) > finSemana,
+    JSON.stringify({ n: r.json?.slots?.length, primero: delPrimero, query: r.json?.query })
+  );
+  if (bloqueoSemana) await sql`delete from turno_bloqueo where id = ${bloqueoSemana}`;
+
   // ── La secretaria: el día, Asistió, Ausente, alta manual, reprogramar ──
   r = await api(`/api/turnos/dia?fecha=${DIA}`);
   const colAzize = r.json?.profesionales?.find((p) => p.id === azize);

@@ -18,6 +18,7 @@ import { toHandoffReason } from "@/server/bot/handoff";
 import { publish } from "@/server/events/bus";
 import { turnosEnabled } from "@/server/turnos/flag";
 import { vocabulario } from "@/server/vocabulario";
+import { enGraciaTrasDerivar } from "@/server/bot/gracia";
 import {
   enviarMediosDeRegistros,
   mediosDeRegistro,
@@ -72,6 +73,8 @@ export async function POST(req: Request) {
     .select({
       aiEnabled: schema.conversation.aiEnabled,
       handoffAt: schema.conversation.handoffAt,
+      handoffReason: schema.conversation.handoffReason,
+      lastMessageAt: schema.conversation.lastMessageAt,
       isTest: schema.conversation.isTest,
     })
     .from(schema.conversation)
@@ -84,7 +87,12 @@ export async function POST(req: Request) {
     .limit(1);
   const conv = convs[0];
   if (!conv) return apiError(404, "not_found", "Conversación no encontrada");
-  if (!conv.aiEnabled || conv.handoffAt) {
+  // Recién derivada por la IA: puede contestar dentro de la gracia (con dos
+  // minutos más para lo que ya estaba pensando).
+  const enGracia =
+    conv.handoffAt !== null &&
+    (await enGraciaTrasDerivar(organizationId, { id: body.data.conversationId, ...conv }, { margenMs: 2 * 60_000 }));
+  if (conv.handoffAt ? !enGracia : !conv.aiEnabled) {
     return apiError(409, "ai_paused", "La IA está en pausa en esta conversación");
   }
 

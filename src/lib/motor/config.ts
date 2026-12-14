@@ -450,7 +450,18 @@ export const configClienteSchema = z.object({
    * fijo en Nea); el CRM lo cambia por este texto ({turno} = día y hora) y
    * pasa la conversación a una persona, que es quien confirma.
    */
-  agente: z.object({ turnoPedido: z.string().min(1).max(500).optional() }).optional(),
+  agente: z
+    .object({
+      turnoPedido: z.string().min(1).max(500).optional(),
+      /**
+       * Minutos que la IA sigue contestando después de derivar un chat: el
+       * paciente suele responder «¿o sea que mañana me escriben?» y quedaba
+       * colgado. Cuentan desde el último mensaje; pasados sin mensajes, o
+       * apenas contesta una persona, la IA queda en pausa. 0 = se pausa al derivar.
+       */
+      graciaTrasDerivarMin: z.number().int().min(0).max(60).default(0),
+    })
+    .optional(),
   objetos: z.array(objetoSchema).default([]),
   relaciones: z.array(relacionSchema).default([]),
   reglasEtapa: z.array(reglaEtapaSchema).default([]),
