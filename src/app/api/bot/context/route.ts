@@ -1,3 +1,4 @@
+import { enGraciaTrasDerivar } from "@/server/bot/gracia";
 import { and, eq } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { apiError } from "@/lib/api";
@@ -109,6 +110,9 @@ export async function GET(req: Request) {
     citasParaContexto(organizationId, contact.id),
     anuncioDelContacto(organizationId, contact.id),
   ]);
+  // Recién derivada por la IA: el cerebro la ve encendida mientras dura la
+  // gracia, con margen para lo que ya está pensando.
+  const gracia = await enGraciaTrasDerivar(organizationId, conversation, { margenMs: 60_000 });
 
   return Response.json({
     contact: {
@@ -134,8 +138,8 @@ export async function GET(req: Request) {
       id: conversation.id,
       // Una sola verdad para el bot: si hay handoff, la IA está apagada
       // aunque el flag siga en true.
-      aiEnabled: conversation.aiEnabled && !conversation.handoffAt,
-      handoffAt: conversation.handoffAt?.toISOString() ?? null,
+      aiEnabled: gracia || (conversation.aiEnabled && !conversation.handoffAt),
+      handoffAt: gracia ? null : (conversation.handoffAt?.toISOString() ?? null),
       // 022: la ventana es la del canal de la conversación.
       windowOpen: isWindowOpen(
         conversation.lastInboundAt,

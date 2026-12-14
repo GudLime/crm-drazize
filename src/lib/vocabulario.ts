@@ -59,6 +59,8 @@ export type Vocabulario = {
   pausarIaAlResponder: boolean;
   /** v11 — El aviso del turno pedido que reemplaza al «quedó confirmada» del agente; null = el del agente. */
   mensajeTurnoPedido: string | null;
+  /** Minutos que la IA sigue contestando después de derivar (0 = se pausa al derivar). */
+  graciaTrasDerivarMin: number;
   inmobiliario: boolean;
   cierrePorSinRespuesta: boolean;
   /** El menú de este cliente: orden de Trabajo, nombres y pantallas apagadas. */
@@ -92,6 +94,7 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
   fichaEnElChat: true,
   pausarIaAlResponder: false,
   mensajeTurnoPedido: null,
+  graciaTrasDerivarMin: 0,
   inmobiliario: true,
   cierrePorSinRespuesta: true,
   menu: { trabajo: null, nombres: {}, ocultas: [], interruptorIa: false },
@@ -123,7 +126,8 @@ export function vocabularioDe(
   const fichaEnElChat = config?.chat?.ficha ?? true;
   const pausarIaAlResponder = config?.chat?.pausarIaAlResponder ?? false;
   const mensajeTurnoPedido = config?.agente?.turnoPedido ?? null;
-  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, pausarIaAlResponder, mensajeTurnoPedido, bandeja };
+  const graciaTrasDerivarMin = config?.agente?.graciaTrasDerivarMin ?? 0;
+  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, pausarIaAlResponder, mensajeTurnoPedido, graciaTrasDerivarMin, bandeja };
   const estados = o.estados.map((e) => ({ value: e.estado, label: e.nombre }));
   const visibles = new Set(estados.map((e) => e.value));
   const ganadaEnElCierre = Boolean(o.pasoDeCierre);
@@ -147,6 +151,7 @@ export function vocabularioDe(
     fichaEnElChat,
     pausarIaAlResponder,
     mensajeTurnoPedido,
+    graciaTrasDerivarMin,
     inmobiliario,
     cierrePorSinRespuesta: o.cierrePorSinRespuesta,
     menu,
