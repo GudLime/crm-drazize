@@ -19,6 +19,9 @@ import {
   filaDeEjemplo,
   motivoDelMensaje,
   ETAPAS_GOOGLE,
+  clicParaElArchivo,
+  horaParaGoogle,
+  motivoNoImportable,
   identificadorDeClic,
   nombreDelMensaje,
   normalizar,
@@ -947,19 +950,28 @@ export async function filasParaGoogle(organizationId: string, ahora = new Date()
     .where(eq(schema.turnoAjustes.organizationId, organizationId))
     .limit(1);
   const filas: FilaConversion[] = [];
-  for (const { c, l } of rows) {
+  // Por registro y en el orden de las etapas, para que la hora nunca quede
+  // antes de la etapa anterior.
+  const ordenadas = [...rows].sort(
+    (a, b) => a.l.id.localeCompare(b.l.id) || ETAPAS_GOOGLE.indexOf(a.c.etapa as EstadoOportunidad) - ETAPAS_GOOGLE.indexOf(b.c.etapa as EstadoOportunidad)
+  );
+  const previaDe = new Map<string, Date>();
+  for (const { c, l } of ordenadas) {
     const conf = conversiones[c.etapa as EstadoOportunidad];
-    const clic = clicParaGoogle(l);
+    const clic = clicParaElArchivo(l);
     if (!conf?.activa || !clic) continue;
+    const hora = horaParaGoogle(c.ocurrioAt, previaDe.get(l.id) ?? null, ahora);
+    previaDe.set(l.id, hora);
     filas.push({
       ...clic,
       nombre: conf.nombre,
-      ocurrioAt: c.ocurrioAt,
+      ocurrioAt: hora,
       valorCentavos: c.valorCentavos,
       moneda: ajustes.moneda,
       orderId: orderIdDe(l.ref, c.etapa),
     });
   }
+  filas.sort((a, b) => a.ocurrioAt.getTime() - b.ocurrioAt.getTime());
   const zona = aj?.zona ?? ZONA_POR_DEFECTO;
   // Mientras se configura la conexión en Google Ads: una fila de prueba al final (no se guarda).
   if (ajustes.filaEjemplo) filas.push(filaDeEjemplo(conversiones.reservo.nombre, zona, ahora));
@@ -1038,6 +1050,7 @@ export async function ultimasConversiones(organizationId: string, limite = 15) {
     ocurrioAt: c.ocurrioAt.toISOString(),
     valorCentavos: c.valorCentavos,
     conClic: Boolean(clicParaGoogle(l)),
+    noImportable: motivoNoImportable(l),
   }));
 }
 

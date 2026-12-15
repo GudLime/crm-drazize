@@ -410,7 +410,8 @@ try {
     telefono: fromN.slice(-10),
     origen: "Anuncio Google",
     click_id: `gclid:GCLID-Q-${RUN}`,
-    fecha: new Date(Date.now() - 20 * 86_400_000).toISOString(),
+    // Como la planilla: sin segundos.
+    fecha: new Date(Math.floor((Date.now() - 20 * 86_400_000) / 60_000) * 60_000).toISOString(),
     etapa: "compro",
     valorCentavos: 4_500_000,
   };
@@ -672,8 +673,12 @@ try {
   ok("la hora lleva la zona adentro (-03:00)", /^GCLID-A-[^,]+,[^,]+,\d{4}-\d\d-\d\d \d\d:\d\d:\d\d-03:00,/.test(deA[0] ?? ""), deA[0]);
   ok("el de Maps (sin clic) no va", !csv.includes(D.id));
   ok("la llamada sí va", lineas.some((l) => l.startsWith(`GCLID-C-${RUN},`)));
-  const deM = lineas.filter((l) => l.endsWith(`,,WB-M-${RUN}`));
-  ok("el de solo wbraid va con Google Click ID vacío y el valor en WBRAID", deM.length === 1 && deM[0].startsWith(",") && deM[0].includes(`,${M.id}-REC,`), deM.join(" | "));
+  ok("el de solo wbraid no va: con recuento «Una» Google no lo acepta", !csv.includes(M.id));
+  const ultimas = (await api("/api/leads-web/ajustes")).json?.ultimas ?? [];
+  const ultM = ultimas.find((u) => u.ref === M.id);
+  ok("y en Ajustes queda marcado como no importable", !ultM || /No importable/.test(ultM.noImportable ?? ""), JSON.stringify(ultM));
+  const deQ = lineas.filter((l) => l.includes(`,${refQ}-`));
+  ok("lo importado sin segundos sale al final del minuto (:59)", deQ.length > 0 && deQ.every((l) => /:59-03:00,/.test(l)), deQ.join(" | "));
   ok("cada fila lleva uno solo de los tres", lineas.slice(1).every((l) => l.split(",").filter((_, i) => [0, 6, 7].includes(i)).filter(Boolean).length === 1));
 
   // La fila de ejemplo para configurar la conexión: al final, ayer a las 12, sin guardarse.
