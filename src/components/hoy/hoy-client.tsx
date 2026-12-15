@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
 import { ORIGEN_NO_SABE } from "@/lib/origenes";
+import { POR_VENCER_MS, etiquetaVence } from "@/lib/filtros-bandeja";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useVocabulario } from "@/components/vocabulario";
 import { cn } from "@/lib/utils";
@@ -158,6 +159,33 @@ export function HoyClient() {
 
   return (
     <div className="mx-auto grid max-w-6xl gap-4 lg:grid-cols-2">
+      {hoy.anunciosSinResponder.length > 0 && (
+        <div className="lg:col-span-2">
+          <Bloque titulo="Escribieron desde Google Ads o la web" cuenta={hoy.anunciosSinResponder.length}>
+            <p className="text-[13px] text-text-3">Esperan respuesta. Pasadas 24 h del último mensaje, WhatsApp solo deja escribirles con plantilla.</p>
+            <ul className="divide-y">
+              {hoy.anunciosSinResponder.map((a) => {
+                const resta = Date.parse(a.vence) - Date.now();
+                return (
+                  <li key={a.conversationId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{a.nombre}</p>
+                      <p className="text-[13px] text-text-3">{a.origen}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={resta <= POR_VENCER_MS ? "destructive" : "secondary"}>{etiquetaVence(Math.max(0, resta))}</Badge>
+                      <Link href={`/inbox?contact=${a.contactId}`} className={buttonVariants({ size: "sm" })}>
+                        <MessageCircle className="mr-1 h-4 w-4" strokeWidth={1.8} />
+                        Responder
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </Bloque>
+        </div>
+      )}
       <Bloque titulo={`${nombreEstado(voc, "visito")} para confirmar`} cuenta={hoy.preagendas.length}>
         {hoy.preagendas.length === 0 ? (
           <p className="text-sm text-text-3">No hay turnos esperando confirmación.</p>
