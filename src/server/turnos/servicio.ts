@@ -765,7 +765,7 @@ export async function tomarTurno(
 
     // Si el contacto ya tiene una oportunidad abierta sin turno (Recibido,
     // Conoce información), es esa la que se confirma: no se abre otra.
-    const [previa] = await tx
+    const [previaAbierta] = await tx
       .select({ op: schema.oportunidad })
       .from(schema.oportunidad)
       .leftJoin(schema.turno, eq(schema.turno.oportunidadId, schema.oportunidad.id))
@@ -782,6 +782,9 @@ export async function tomarTurno(
       )
       .orderBy(desc(schema.oportunidad.updatedAt))
       .limit(1);
+    // Un turno que ya pasó antes de que se abriera esa consulta (la historia
+    // que se carga a mano) no es de esa consulta: abre la suya.
+    const previa = previaAbierta && inicio >= previaAbierta.op.createdAt ? previaAbierta : undefined;
     const origen = input.origen?.trim() || null;
     // 073 — Si chocan, gana Google Ads.
     if (previa && origen && origenQueQueda(previa.op.origen, origen) !== previa.op.origen) {
