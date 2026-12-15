@@ -1,7 +1,12 @@
-import { splitLinks } from "@/lib/linkify";
+import { splitLinks, splitPhones } from "@/lib/linkify";
+import { EscribirANumero } from "@/components/inbox/escribir-a-numero";
 
-/** 040 — Texto de un mensaje con sus URL clicables; abren en otra pestaña. */
-export function LinkedText({ text }: { text: string | null | undefined }) {
+/**
+ * 040 — Texto de un mensaje con sus URL clicables; abren en otra pestaña.
+ * Los teléfonos que pasa el paciente (el de un familiar, por ejemplo) se
+ * tocan para escribirles sin copiar y pegar.
+ */
+export function LinkedText({ text, telefonos = true }: { text: string | null | undefined; telefonos?: boolean }) {
   if (!text) return null;
   return (
     <>
@@ -16,6 +21,10 @@ export function LinkedText({ text }: { text: string | null | undefined }) {
           >
             {part.text}
           </a>
+        ) : telefonos ? (
+          splitPhones(part.text).map((p, j) =>
+            p.type === "phone" ? <EscribirANumero key={`${i}-${j}`} telefono={p.text} /> : <span key={`${i}-${j}`}>{p.text}</span>
+          )
         ) : (
           part.text
         )

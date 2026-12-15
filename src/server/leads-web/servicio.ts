@@ -12,6 +12,9 @@ import {
   elegirLead,
   elegirMensaje,
   esGoogleAds,
+  mismoNombreDePila,
+  VENTANA_NUMERO_NUEVO_MS,
+  VENTANA_SUGERENCIA_MS,
   etapasHasta,
   filaDeEjemplo,
   motivoDelMensaje,
@@ -320,7 +323,11 @@ export async function vincularPorMensaje(input: {
   if (!texto) return null;
   const ref = refDelMensaje(texto);
   const deLaWeb = vieneDeLaWeb(texto);
-  if (!ref && !deLaWeb) return null;
+  if (!ref && !deLaWeb) {
+    // Respaldo: borró el mensaje precargado y escribió otra cosa. Si es un
+    // número nuevo y hay un solo registro reciente con su nombre de pila, es él.
+    return (await porNumeroNuevo(input)) ? "nombre" : null;
+  }
 
   if (ref) {
     const lead = await leadPorRef(organizationId, ref);
@@ -416,6 +423,128 @@ export async function marcarGoogleAdsDelContacto(organizationId: string, contact
   return cambiadas.length;
 }
 
+/** Los contactos que ya tienen un registro de la web, entre estos. */
+async function contactosYaAtados(organizationId: string, contactIds: string[]): Promise<Set<string>> {
+  if (!contactIds.length) return new Set();
+  const filas = await getDb()
+    .select({ contactId: schema.leadWeb.contactId })
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, inArray(schema.leadWeb.contactId, contactIds)));
+  return new Set(filas.map((f) => f.contactId).filter((c): c is string => Boolean(c)));
+}
+
+/**
+ * 073 — Regla de respaldo, del lado del chat: el primer mensaje de un número
+ * nuevo que no trae el «vengo de la página web». Ata solo si hay un único
+ * registro de WhatsApp sin chat, de las 48 h anteriores, con su nombre de
+ * pila. Con dos o más, no ata: el panel del chat los muestra para elegir.
+ */
+async function porNumeroNuevo(input: {
+  organizationId: string;
+  contactId: string;
+  conversationId: string;
+  perfil?: string | null;
+  at: Date;
+}): Promise<boolean> {
+  const { organizationId, contactId, conversationId, at } = input;
+  if (!input.perfil) return false;
+  const db = getDb();
+  const [contacto] = await db
+    .select({ createdAt: schema.contact.createdAt })
+    .from(schema.contact)
+    .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
+    .limit(1);
+  // Número nuevo: el contacto nació con este mensaje.
+  if (!contacto || at.getTime() - contacto.createdAt.getTime() > 10 * 60_000) return false;
+  if ((await contactosYaAtados(organizationId, [contactId])).size) return false;
+  const leads = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.canal, "whatsapp"),
+        isNull(schema.leadWeb.contactId),
+        gte(schema.leadWeb.createdAt, new Date(at.getTime() - VENTANA_NUMERO_NUEVO_MS)),
+        lte(schema.leadWeb.createdAt, new Date(at.getTime() + 5 * 60_000))
+      )
+    );
+  const mismos = leads.filter((l) => mismoNombreDePila(l.nombre, input.perfil));
+  if (mismos.length !== 1) return false;
+  await vincular(organizationId, mismos[0]!, { contactId, conversationId }, "nombre", at);
+  return true;
+}
+
+/**
+ * Los registros de la web que podrían ser de este contacto y no se ataron
+ * solos (para «¿Es esta persona?» en el panel del chat): de WhatsApp, sin
+ * chat, de hasta 48 h antes de su primer mensaje, con su nombre de pila.
+ */
+export async function candidatosDelContacto(organizationId: string, contactId: string) {
+  const db = getDb();
+  if ((await contactosYaAtados(organizationId, [contactId])).size) return [];
+  const [contacto] = await db
+    .select({ name: schema.contact.name })
+    .from(schema.contact)
+    .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
+    .limit(1);
+  const [primero] = await db
+    .select({ at: schema.message.waTimestamp })
+    .from(schema.message)
+    .innerJoin(schema.conversation, eq(schema.conversation.id, schema.message.conversationId))
+    .where(
+      and(
+        eq(schema.message.organizationId, organizationId),
+        eq(schema.conversation.contactId, contactId),
+        eq(schema.message.direction, "in")
+      )
+    )
+    .orderBy(asc(schema.message.waTimestamp))
+    .limit(1);
+  if (!contacto || !primero?.at) return [];
+  const leads = await db
+    .select()
+    .from(schema.leadWeb)
+    .where(
+      scoped(
+        schema.leadWeb.organizationId,
+        organizationId,
+        eq(schema.leadWeb.canal, "whatsapp"),
+        isNull(schema.leadWeb.contactId),
+        gte(schema.leadWeb.createdAt, new Date(primero.at.getTime() - VENTANA_SUGERENCIA_MS)),
+        lte(schema.leadWeb.createdAt, new Date(primero.at.getTime() + 10 * 60_000))
+      )
+    )
+    .orderBy(desc(schema.leadWeb.createdAt));
+  return leads
+    .filter((l) => mismoNombreDePila(l.nombre, contacto.name))
+    .slice(0, 5)
+    .map((l) => ({
+      id: l.id,
+      ref: l.ref,
+      nombre: `${l.nombre} ${l.apellido}`.trim(),
+      createdAt: l.createdAt.toISOString(),
+      conClic: Boolean(l.gclid || l.gbraid || l.wbraid),
+      origen: l.origen,
+    }));
+}
+
+/** «Sí, es esta persona»: la recepción ata a mano un registro de la web al contacto. */
+export async function atarAMano(organizationId: string, leadWebId: string, contactId: string): Promise<boolean> {
+  const [lead] = await getDb()
+    .select()
+    .from(schema.leadWeb)
+    .where(scoped(schema.leadWeb.organizationId, organizationId, eq(schema.leadWeb.id, leadWebId)))
+    .limit(1);
+  if (!lead || lead.contactId) return false;
+  // Un chat que ya tiene su registro no se ata a otro desde el panel.
+  if ((await contactosYaAtados(organizationId, [contactId])).size) return false;
+  const op = await oportunidadAbiertaDe(organizationId, contactId);
+  await vincular(organizationId, lead, { contactId, oportunidadId: op?.id ?? null }, "manual", new Date());
+  return true;
+}
+
 /**
  * Ata los registros de WhatsApp de la web que todavía no tienen chat,
  * buscando el «Hola, soy …, vengo de la página web» entre los mensajes que
@@ -485,7 +614,32 @@ export async function vincularPendientes(
       .filter((f) => !ocupados.has(f.contactId) && f.at)
       .map((f) => ({ conversationId: f.conversationId, contactId: f.contactId, texto: f.texto ?? "", perfil: f.perfil, at: f.at! }));
     const elegido = elegirMensaje(lead, candidatos);
-    if (!elegido) continue;
+    if (!elegido) {
+      // Respaldo: un único número nuevo con su nombre de pila, que escribió
+      // otra cosa en vez del mensaje precargado. No en lo importado: ahí la
+      // fecha del contacto es la de la importación, no la de su mensaje.
+      if (opciones.historico) continue;
+      const nuevos = await db
+        .select({ contactId: schema.contact.id, nombre: schema.contact.name, conversationId: schema.conversation.id, createdAt: schema.contact.createdAt })
+        .from(schema.contact)
+        .innerJoin(schema.conversation, eq(schema.conversation.contactId, schema.contact.id))
+        .where(
+          scoped(
+            schema.contact.organizationId,
+            organizationId,
+            gte(schema.contact.createdAt, new Date(lead.createdAt.getTime() - 10 * 60_000)),
+            lte(schema.contact.createdAt, new Date(lead.createdAt.getTime() + VENTANA_NUMERO_NUEVO_MS))
+          )
+        );
+      const ocupadosNuevos = await contactosYaAtados(organizationId, nuevos.map((n) => n.contactId));
+      const mismos = nuevos.filter((n) => !ocupadosNuevos.has(n.contactId) && mismoNombreDePila(lead.nombre, n.nombre));
+      if (mismos.length === 1) {
+        const n = mismos[0]!;
+        await vincular(organizationId, lead, { contactId: n.contactId, conversationId: n.conversationId }, "nombre", n.createdAt, opciones.historico);
+        atados.push({ ref: lead.ref, nombre: `${lead.nombre} ${lead.apellido}`.trim(), conversationId: n.conversationId });
+      }
+      continue;
+    }
     await vincular(organizationId, lead, { contactId: elegido.contactId, conversationId: elegido.conversationId }, "nombre", elegido.at, opciones.historico);
     atados.push({ ref: lead.ref, nombre: `${lead.nombre} ${lead.apellido}`.trim(), conversationId: elegido.conversationId });
   }

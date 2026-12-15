@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { splitLinks } from "@/lib/linkify";
+import { splitLinks, splitPhones } from "@/lib/linkify";
 
 const links = (text: string) =>
   splitLinks(text).flatMap((p) => (p.type === "link" ? [p.href] : []));
@@ -86,5 +86,20 @@ describe("040 — splitLinks", () => {
       "https://example.com/a",
       "https://example.com/b",
     ]);
+  });
+});
+
+describe("splitPhones", () => {
+  const telefonos = (t: string) => splitPhones(t).filter((p) => p.type === "phone").map((p) => p.text);
+  it("encuentra el teléfono que pasa el paciente", () => {
+    expect(telefonos("El de mi mamá es 11 3857-9239, gracias")).toEqual(["11 3857-9239"]);
+    expect(telefonos("+54 9 11 3857 9239")).toEqual(["+54 9 11 3857 9239"]);
+    expect(telefonos("1138579239")).toEqual(["1138579239"]);
+  });
+  it("no confunde un DNI, un precio o una fecha", () => {
+    expect(telefonos("DNI 30.123.456, la consulta sale 120.000 el 22/12/2026")).toEqual([]);
+  });
+  it("arma el texto completo", () => {
+    expect(splitPhones("llamá al 11 3857-9239 hoy").map((p) => p.text).join("")).toBe("llamá al 11 3857-9239 hoy");
   });
 });

@@ -59,7 +59,8 @@ async function api(ruta, { method = "GET", body, headers = {} } = {}) {
 async function desdeLaWeb(endpoint, cuerpo, origen = SITIO) {
   const res = await fetch(endpoint, {
     method: "POST",
-    headers: { "content-type": "text/plain;charset=utf-8", origin: origen },
+    // Cada envío desde otra IP, como gente distinta: el límite por IP es del sitio.
+    headers: { "content-type": "text/plain;charset=utf-8", origin: origen, "x-forwarded-for": `10.73.${Math.floor(Math.random() * 250)}.${Math.floor(Math.random() * 250)}` },
     body: JSON.stringify(cuerpo),
   });
   return res.status;
@@ -401,6 +402,71 @@ try {
   r = await api("/api/leads-web/repasar", { method: "POST" });
   ok("el repaso responde", r.status === 200 && Array.isArray(r.json?.sinChat), JSON.stringify(r.json).slice(0, 200));
   ok("el de hace más de 24 h sigue sin chat", r.json?.sinChat?.some((x) => x.ref === L.id));
+
+  // Número nuevo que no mandó el mensaje de la web (lo borró o escribió otra
+  // cosa): si hay un solo registro de WhatsApp reciente con su nombre de pila,
+  // se ata igual.
+  const PR = lead("PR", { nombre: "Prisciliana", apellido: `Sinmensaje ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-P-${RUN}` });
+  await desdeLaWeb(endpoint, PR);
+  const waPR = await escribe(`Prisciliana G ${RUN}`, "Hola buenas tardes, quería pedir un turno");
+  const lPR = await hasta(async () => {
+    const l = await leadDe(PR.id);
+    return l?.contact_id ? l : null;
+  });
+  ok("sin el mensaje de la web: lo ata por nombre de pila si es el único", lPR?.contact_id === waPR.contactId, JSON.stringify(lPR));
+  ok("y queda en Google Ads", (await opDe(waPR.contactId))?.origen === "Google Ads");
+
+  // Dos registros con el mismo nombre de pila: no adivina, los sugiere en el
+  // panel y la recepción elige con «Es esta persona».
+  const T1 = lead("TA", { nombre: "Teodolinda", apellido: `Uno ${RUN}`, origen: "Directo" });
+  const T2 = lead("TB", { nombre: "Teodolinda", apellido: `Dos ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-V-${RUN}` });
+  await desdeLaWeb(endpoint, T1);
+  await desdeLaWeb(endpoint, T2);
+  const waTT = await escribe(`Teodolinda ${RUN}`, "Hola, quería consultar");
+  await espera(1500);
+  ok("con dos posibles no ata solo", !(await leadDe(T1.id))?.contact_id && !(await leadDe(T2.id))?.contact_id);
+  r = await api(`/api/leads-web/contacto/${waTT.contactId}`);
+  const idTB = (await leadDe(T2.id)).id;
+  ok("el panel sugiere los dos", r.json?.lead === null && r.json?.candidatos?.length === 2, JSON.stringify(r.json));
+  r = await api(`/api/leads-web/contacto/${waTT.contactId}`, { method: "POST", body: { leadWebId: idTB } });
+  ok("«Es esta persona» lo ata a mano", r.status === 200 && (await leadDe(T2.id))?.vinculo === "manual", JSON.stringify(r.json));
+  ok("y pasa a Google Ads", (await opDe(waTT.contactId))?.origen === "Google Ads");
+  r = await api(`/api/leads-web/contacto/${waTT.contactId}`, { method: "POST", body: { leadWebId: (await leadDe(T1.id)).id } });
+  ok("un chat ya atado no se ata a otro registro", r.status === 409, String(r.status));
+
+  // Ficha sin teléfono (un familiar, o cargada desde la agenda) que después
+  // aparece con chat: se unen y el turno pasa a la ficha del chat.
+  const nSinTelUN = `Sintelefono ${RUN}`;
+  nombres.push(nSinTelUN);
+  r = await api("/api/contacts", { method: "POST", body: { name: nSinTelUN } });
+  ok("se crea una ficha sin teléfono", r.status === 201, JSON.stringify(r.json));
+  const idSinTelUN = r.json?.contact?.id;
+  const cfgUN = (await api("/api/turnos/configuracion")).json;
+  const profUN = cfgUN.profesionales.find((p) => p.activo);
+  const primeraUN = cfgUN.tipos.find((t) => /primeraUN/i.test(t.nombre)) ?? cfgUN.tipos[0];
+  r = await api("/api/turnos", {
+    method: "POST",
+    body: { contactId: idSinTelUN, nombre: nSinTelUN, profesionalId: profUN.id, tipoId: primeraUN.id, inicio: utc(habil(6), "09:15"), forzarHorario: true, sobreturno: true },
+  });
+  ok("se le carga un turno", r.status === 201, JSON.stringify(r.json));
+  const turnoUN = r.json?.turno;
+  if (/primeraUN/i.test(primeraUN.nombre)) {
+    const hoyUN = (await api("/api/hoy")).json;
+    ok("Hoy lista la primeraUN consulta sin origen", hoyUN?.sinOrigen?.some((t) => t.turnoId === turnoUN?.id), JSON.stringify(hoyUN?.sinOrigen?.length));
+  }
+  const waUN = await escribe(`Chat ${RUN} Unir`, "Hola, tengo turno");
+  r = await api(`/api/contacts/${waUN.contactId}/unir`, { method: "POST", body: { otroId: idSinTelUN } });
+  ok("unir fichas", r.status === 200, JSON.stringify(r.json));
+  const [tUN] = await sql`select contact_id from turno where id = ${turnoUN?.id}`;
+  const [fichaViejaUN] = await sql`select id from contact where id = ${idSinTelUN}`;
+  ok("el turno pasa a la ficha del chat y la otra se borra", tUN?.contact_id === waUN.contactId && !fichaViejaUN, JSON.stringify({ tUN, fichaViejaUN }));
+  r = await api(`/api/contacts/${waUN.contactId}/unir`, { method: "POST", body: { otroId: waPR.contactId } });
+  ok("dos fichas con chat no se unen", r.status === 409, String(r.status));
+  if (turnoUN?.oportunidadId) {
+    r = await api(`/api/contacts/${waUN.contactId}/oportunidad`, { method: "PATCH", body: { oportunidadId: turnoUN.oportunidadId, origen: "No sabe" } });
+    const hoyUN2 = (await api("/api/hoy")).json;
+    ok("al elegir «No sabe» sale de la lista", r.status === 200 && !hoyUN2?.sinOrigen?.some((t) => t.turnoId === turnoUN?.id), JSON.stringify(r.json));
+  }
 
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
