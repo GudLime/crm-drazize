@@ -509,6 +509,17 @@ try {
   ok("y ningún nombre ni teléfono", !/Prisciliana|Teodolinda|Web A |54911/.test(textoResumen), textoResumen.slice(0, 120));
   ok("cuenta los que quedaron sin atar", typeof resumen.registrosWeb?.sinAtar === "number" && typeof resumen.turnos?.primerasConsultasSinOrigen === "number");
 
+  // Hoy avisa de los chats de anuncios que esperan respuesta, con lo que
+  // les queda de ventana; no los que la IA está contestando.
+  await sql`update conversation set ai_enabled = false where contact_id = ${wa1.contactId}`;
+  let hoyAn = (await api("/api/hoy")).json;
+  const anA = hoyAn?.anunciosSinResponder?.find((a) => a.contactId === wa1.contactId);
+  ok("Hoy lista el chat de Google Ads sin responder", anA?.origen === "Google Ads" && Date.parse(anA.vence) > Date.now(), JSON.stringify(hoyAn?.anunciosSinResponder?.slice(0, 2)));
+  await sql`update conversation set last_message_at = now() + interval '1 second' where contact_id = ${wa1.contactId}`;
+  hoyAn = (await api("/api/hoy")).json;
+  ok("al contestarle, sale de la lista", !hoyAn?.anunciosSinResponder?.some((a) => a.contactId === wa1.contactId));
+  await sql`update conversation set ai_enabled = true where contact_id = ${wa1.contactId}`;
+
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
   ok("pasa a Conoce información", r.status === 200, JSON.stringify(r.json));

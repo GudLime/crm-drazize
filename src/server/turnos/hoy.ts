@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, ilike, inArray, isNull, lt } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, isNull, lt, sql } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, dayIsoInTz, zonedWallClockToUtc } from "@/lib/time/slots";
@@ -55,7 +55,66 @@ export type HoyDto = {
   plantilla: EstadoPlantilla;
   /** Primeras consultas sin origen (30 días atrás en adelante): lo que se cobra por resultado. */
   sinOrigen: SinOrigen[];
+  /** Chats de Google Ads o de la web que esperan respuesta, con la ventana de 24 h abierta. */
+  anunciosSinResponder: AnuncioSinResponder[];
 };
+
+export type AnuncioSinResponder = {
+  conversationId: string;
+  contactId: string;
+  nombre: string;
+  origen: string;
+  ultimoMensaje: string;
+  /** Cuándo se cierra la ventana de 24 h de WhatsApp. */
+  vence: string;
+};
+
+const VENTANA_MS = 24 * 3_600_000;
+/** Lo que se le deja a la IA antes de mostrarlo, como en la Bandeja. */
+const ESPERA_IA_MS = 3 * 60_000;
+
+/**
+ * Los que escribieron desde un anuncio de Google o desde la web y esperan
+ * respuesta: el último mensaje es del paciente, la ventana de WhatsApp sigue
+ * abierta y la IA no lo está contestando. Los que vencen antes, primero.
+ */
+async function anunciosSinResponder(organizationId: string, ahora: Date): Promise<AnuncioSinResponder[]> {
+  const desde = new Date(ahora.getTime() - VENTANA_MS);
+  const espera = new Date(ahora.getTime() - ESPERA_IA_MS);
+  const filas = (await getDb().execute(sql`
+    select c.id as "conversationId", c.contact_id as "contactId", ct.name as nombre, c.last_inbound_at as "ultimo",
+      coalesce(
+        (select 'Google Ads' from lead_web l where l.contact_id = c.contact_id and l.organization_id = c.organization_id
+           and (l.gclid is not null or l.gbraid is not null or l.wbraid is not null or l.origen = 'Google Ads') limit 1),
+        (select o.origen from oportunidad o where o.contact_id = c.contact_id and o.organization_id = c.organization_id
+           and o.origen in ('Google Ads', 'Página Web') order by (o.origen = 'Google Ads') desc limit 1),
+        (select 'Página Web' from lead_web l where l.contact_id = c.contact_id and l.organization_id = c.organization_id limit 1)
+      ) as origen
+    from conversation c
+    join contact ct on ct.id = c.contact_id
+    where c.organization_id = ${organizationId}
+      and c.is_test = false
+      and c.last_inbound_at is not null
+      and c.last_inbound_at > ${desde.toISOString()}::timestamp
+      and c.last_inbound_at >= coalesce(c.last_message_at, c.last_inbound_at)
+      and (c.handoff_at is not null or c.ai_enabled = false or c.last_inbound_at <= ${espera.toISOString()}::timestamp)
+    order by c.last_inbound_at asc
+    limit 200
+  `)) as unknown as Array<{ conversationId: string; contactId: string; nombre: string; ultimo: Date | string; origen: string | null }>;
+  return filas
+    .filter((f) => f.origen)
+    .map((f) => {
+      const ultimo = new Date(f.ultimo instanceof Date ? f.ultimo : `${String(f.ultimo).replace(" ", "T")}Z`);
+      return {
+        conversationId: f.conversationId,
+        contactId: f.contactId,
+        nombre: f.nombre,
+        origen: f.origen!,
+        ultimoMensaje: ultimo.toISOString(),
+        vence: new Date(ultimo.getTime() + VENTANA_MS).toISOString(),
+      };
+    });
+}
 
 export type SinOrigen = {
   turnoId: string;
@@ -184,13 +243,14 @@ export async function leerHoy(organizationId: string, ahora = new Date()): Promi
   const zona = ajustes.zonaHoraria;
   const fecha = dayIsoInTz(ahora, zona);
   const manana = addDaysISO(fecha, 1);
-  const [pre, conf, plantilla, sinOrigen] = await Promise.all([
+  const [pre, conf, plantilla, sinOrigen, anuncios] = await Promise.all([
     preagendas(organizationId, medianoche(fecha, zona)),
     turnosDeManiana(organizationId, manana, zona),
     estadoPlantilla(organizationId, ajustes.plantillaConfirmacion),
     primerasSinOrigen(organizationId, medianoche(addDaysISO(fecha, -30), zona)),
+    anunciosSinResponder(organizationId, ahora),
   ]);
-  return { fecha, manana, preagendas: pre, confirmaciones: conf, plantilla, sinOrigen };
+  return { fecha, manana, preagendas: pre, confirmaciones: conf, plantilla, sinOrigen, anunciosSinResponder: anuncios };
 }
 
 export class ConfirmacionError extends Error {
