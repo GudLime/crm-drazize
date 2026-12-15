@@ -72,12 +72,17 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
     con_clic: boolean;
     atado: boolean;
     etapas: string[] | null;
+    doctor: string | null;
+    importe: number | null;
   }>(
     await db.execute(sql`
       select l.ref, ${local("l.created_at")} as fecha, l.origen, l.canal,
         (l.gclid is not null or l.gbraid is not null or l.wbraid is not null) as con_clic,
         (l.contact_id is not null) as atado,
-        (select array_agg(c.etapa) from lead_web_conversion c where c.lead_web_id = l.id) as etapas
+        (select array_agg(c.etapa) from lead_web_conversion c where c.lead_web_id = l.id) as etapas,
+        (select p.nombre from turno t join turno_profesional p on p.id = t.profesional_id
+          where t.oportunidad_id = l.oportunidad_id order by t.inicio desc limit 1) as doctor,
+        (select c.valor_centavos from lead_web_conversion c where c.lead_web_id = l.id and c.etapa = 'compro' limit 1) as importe
       from lead_web l
       where l.organization_id = ${organizationId}
         and ${local("l.created_at")} between ${desde} and ${hasta}
@@ -125,6 +130,8 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
           conClic: l.con_clic,
           atado: l.atado,
           etapa: ultima ? etapa(ultima) : null,
+          doctor: l.doctor,
+          importe: l.importe == null ? null : l.importe / 100,
         };
       }),
     },
