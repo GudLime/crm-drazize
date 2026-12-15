@@ -17,6 +17,8 @@ import {
 } from "@/server/oportunidades";
 import { resolverOrigen } from "@/server/origenes";
 import { vocabulario } from "@/server/vocabulario";
+import { leerConsultorio } from "@/server/lector-consultorio";
+import { turnosEnabled } from "@/server/turnos/flag";
 
 /**
  * El LECTOR (v4, rehecho en la v7): lee cada ráfaga del chat y arma y avanza
@@ -151,10 +153,18 @@ export async function leerConversacion(organizationId: string, conversationId: s
     .limit(60);
   const recientes = nuevos.slice(-MENSAJES);
   const hasta = nuevos.at(-1)?.createdAt ?? null;
+  const voc = await vocabulario();
+
+  // Un consultorio: el chat entero, conteste quien conteste (IA, CRM o celular).
+  if (!voc.inmobiliario && turnosEnabled()) {
+    if (!nuevos.length || nuevos.every((m) => esTrivial(m.text))) return soltar(conversationId, hasta);
+    await leerConsultorio(organizationId, conversationId, conv.contactId);
+    return soltar(conversationId, hasta);
+  }
+
   const entrantes = recientes.filter((m) => m.direction === "in" && m.text?.trim());
   if (!entrantes.length) return soltar(conversationId, hasta);
 
-  const voc = await vocabulario();
   const edificiosCatalogo = await db
     .select({ id: schema.edificio.id, nombre: schema.edificio.nombre, direccion: schema.edificio.direccion })
     .from(schema.edificio)

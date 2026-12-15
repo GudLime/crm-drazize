@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { derivoLaIa, etiquetaVence, POR_VENCER_MS, porVencer } from "@/lib/filtros-bandeja";
+import { derivoLaIa, esCierre, etiquetaVence, necesitaRespuesta, POR_VENCER_MS, porVencer } from "@/lib/filtros-bandeja";
 
 /** 052 — El filtro «Por vencer» y el aviso «Vence en…» de la fila. */
 
@@ -37,5 +37,23 @@ describe("derivoLaIa", () => {
     expect(derivoLaIa({ handoffAt: at, handoffReason: "manual_reply" })).toBe(false);
     expect(derivoLaIa({ handoffAt: null, handoffReason: "modelo" })).toBe(false);
     expect(derivoLaIa({ handoffAt: at, handoffReason: null })).toBe(false);
+  });
+});
+
+describe("esCierre", () => {
+  it("un gracias, un ok o un emoji cierran la charla", () => {
+    for (const t of ["Gracias", "Muchas gracias!!", "ok", "Dale, gracias", "Perfecto, saludos", "👍", "🙏🙏", "Igualmente", "Gracias, que tenga buena tarde", "Listo, ahí estaré", "Buenísimo, gracias doctor"]) {
+      expect(esCierre(t), t).toBe(true);
+    }
+  });
+  it("una pregunta, un saludo o un pedido no", () => {
+    for (const t of ["Hola", "Buenas tardes", "Queda confirmado?", "Gracias, ¿necesito llevar estudios?", "Necesito cambiar el turno", "gracias pero no puedo ir el lunes", "", null]) {
+      expect(esCierre(t), String(t)).toBe(false);
+    }
+  });
+  it("un cierre después de la respuesta no cuenta como sin responder", () => {
+    const base = { aiEnabled: false, handoffAt: null, lastInboundAt: "2026-12-15T18:23:00Z", lastMessageAt: "2026-12-15T18:23:00Z" };
+    expect(necesitaRespuesta({ ...base, preview: "Gracias" })).toBe(false);
+    expect(necesitaRespuesta({ ...base, preview: "Queda confirmado?" })).toBe(true);
   });
 });

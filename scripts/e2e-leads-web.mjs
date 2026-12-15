@@ -7,11 +7,14 @@
  * lee el archivo como lo lee Google Ads, con usuario y contraseña.
  *
  * Uso: app corriendo con LEADS_WEB=on, TURNOS=on, WA_MOCK_ENABLED=true y un
- * CLIENTE_CONFIG de consultorio, con la BD migrada:
+ * CLIENTE_CONFIG de consultorio, con la BD migrada. Para el lector del
+ * consultorio, la app apunta la IA a un proveedor falso que levanta esta
+ * prueba en :4598 (OPENROUTER_BASE_URL=http://localhost:4598):
  *   node --env-file=.env scripts/e2e-leads-web.mjs
  * Sale con 1 si algo falla. Borra lo que crea.
  */
 import { createCipheriv, createHmac, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
 import postgres from "postgres";
 
 const BASE = process.env.APP_BASE_URL ?? "http://localhost:3000";
@@ -117,6 +120,38 @@ const utc = (fecha, hora) => {
   d.setUTCHours(h + 3, m);
   return d.toISOString();
 };
+
+// Un proveedor de IA falso para el lector del consultorio: «Quedamos el
+// DD/MM a las HH:MM con <doctor>» es un turno confirmado. Lo demás, nada.
+const iaFalsa = createServer((req, res) => {
+  let cuerpo = "";
+  req.on("data", (c) => (cuerpo += c));
+  req.on("end", () => {
+    const mensajes = JSON.parse(cuerpo || "{}").messages ?? [];
+    const system = mensajes.find((m) => m.role === "system")?.content ?? "";
+    const user = mensajes.filter((m) => m.role === "user").at(-1)?.content ?? "";
+    let content = JSON.stringify({ etapa: null, fecha: null, hora: null, doctor: null, primeraVez: null });
+    if (system.includes("para saber en qué quedó el turno")) {
+      const anio = /de (\d{4})/.exec(system)?.[1];
+      const nombres = (/Profesionales: (.+?)\.(?: En los chats|$)/m.exec(system)?.[1] ?? "").split(", ");
+      const nuestro = user.split("\n").filter((l) => l.includes("Consultorio:")).map((l) => l.replace(/^\[[^\]]*\]/, "")).join("\n");
+      const f = /(\d{1,2})\/(\d{1,2})/.exec(nuestro);
+      const h = /(\d{1,2}):(\d{2})/.exec(nuestro);
+      if (/quedamos/i.test(nuestro) && f && h) {
+        content = JSON.stringify({
+          etapa: "confirmado",
+          fecha: `${anio}-${f[2].padStart(2, "0")}-${f[1].padStart(2, "0")}`,
+          hora: `${h[1].padStart(2, "0")}:${h[2]}`,
+          doctor: nombres.find((n) => nuestro.includes(n)) ?? null,
+          primeraVez: true,
+        });
+      }
+    }
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify({ id: "ia-falsa", choices: [{ index: 0, message: { role: "assistant", content } }] }));
+  });
+});
+await new Promise((r) => iaFalsa.listen(4598, r));
 
 const sql = postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} });
 const refs = [];
@@ -520,6 +555,40 @@ try {
   ok("al contestarle, sale de la lista", !hoyAn?.anunciosSinResponder?.some((a) => a.contactId === wa1.contactId));
   await sql`update conversation set ai_enabled = true where contact_id = ${wa1.contactId}`;
 
+  // La etapa se mueve sola, conteste quien conteste: la secretaría le da el
+  // turno desde el celular y el lector lo carga en la Agenda (Confirmado).
+  const nCel = `Celular ${RUN} Turno`;
+  const waCel = await escribe(nCel, "Hola, quería un turno para la semana que viene");
+  const fromCel = ultimoFrom;
+  const cfgCel = (await api("/api/turnos/configuracion")).json;
+  const profCel = cfgCel.profesionales.find((p) => p.activo);
+  const diaCel = habil(8);
+  const ddmm = `${Number(diaCel.slice(8, 10))}/${Number(diaCel.slice(5, 7))}`;
+  const eco = JSON.stringify({
+    object: "whatsapp_business_account",
+    entry: [{ id: "WABA-073", changes: [{ field: "smb_message_echoes", value: {
+      messaging_product: "whatsapp",
+      metadata: { display_phone_number: "5491100000000", phone_number_id: pn },
+      message_echoes: [{ from: "5491100000000", to: fromCel, id: `wamid.073.${RUN}.eco`, timestamp: String(Math.floor(Date.now() / 1000)), type: "text", text: { body: `Quedamos con el ${ddmm} a las 10:30 con ${profCel.nombre}. Le esperamos.` } }],
+    } }] }],
+  });
+  ok("entra la respuesta desde el celular", (await postWa(eco)) === 200);
+  await hasta(async () => (await sql`select 1 from conversation where contact_id = ${waCel.contactId} and lector_pendiente_desde is not null`).length > 0);
+  const [cvCel] = await sql`select id, lector_pendiente_desde from conversation where contact_id = ${waCel.contactId}`;
+  ok("la respuesta del celular deja el chat para leer", Boolean(cvCel?.lector_pendiente_desde), JSON.stringify(cvCel));
+  // El webhook contesta 200 y guarda después: se espera a que esté.
+  await hasta(async () => (await sql`select 1 from message m join conversation c on c.id = m.conversation_id where c.contact_id = ${waCel.contactId} and m.direction = 'out'`).length > 0);
+  r = await api("/api/agent/releer", { method: "POST", body: { desde: new Date(Date.now() - 3600_000).toISOString(), ensayo: true } });
+  const ensayoCel = r.json?.cambios?.find((c) => c.conversationId === cvCel.id);
+  ok("el ensayo dice que quedó Confirmado con su turno", ensayoCel?.etapa === "reservo" && ensayoCel?.turno?.fecha === diaCel && ensayoCel?.turno?.hora === "10:30", JSON.stringify(r.json).slice(0, 300));
+  ok("y el ensayo no toca nada", (await opDe(waCel.contactId))?.estado === "recibido");
+  r = await api("/api/agent/releer", { method: "POST", body: { desde: new Date(Date.now() - 3600_000).toISOString(), ensayo: false } });
+  const [tCel] = await sql`select t.inicio, t.notas, o.estado from turno t join oportunidad o on o.id = t.oportunidad_id where t.contact_id = ${waCel.contactId}`;
+  ok("el turno quedó en la Agenda y la consulta en Confirmado", tCel?.estado === "reservo" && /leyendo el chat/.test(tCel?.notas ?? ""), JSON.stringify(tCel));
+  r = await api("/api/agent/releer", { method: "POST", body: { desde: new Date(Date.now() - 3600_000).toISOString(), ensayo: false } });
+  const nTurnosCel = (await sql`select count(*)::int as n from turno where contact_id = ${waCel.contactId}`)[0].n;
+  ok("leerlo otra vez no duplica el turno", nTurnosCel === 1, String(nTurnosCel));
+
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
   ok("pasa a Conoce información", r.status === 200, JSON.stringify(r.json));
@@ -649,6 +718,7 @@ try {
   }
   if (conectoWa) await sql`delete from meta_credentials where organization_id = ${org}`.catch(() => {});
   await sql.end();
+  iaFalsa.close();
   console.log(fallas ? `\n${fallas} falla(s)` : "\nTodo verde");
   process.exit(fallas ? 1 : 0);
 }

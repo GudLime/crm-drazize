@@ -32,7 +32,30 @@ type ConUltimos = {
   handoffAt: string | null;
   lastInboundAt: string | null;
   lastMessageAt: string | null;
+  /** El texto del último mensaje, para no contar un «gracias» de cierre. */
+  preview?: string | null;
 };
+
+/**
+ * Un mensaje que cierra la charla y no pide respuesta: «gracias», «ok»,
+ * «perfecto, saludos», un emoji. Un saludo («hola», «buenas») no: suele abrir
+ * una consulta. Con una pregunta, tampoco.
+ */
+export function esCierre(texto: string | null | undefined): boolean {
+  const crudo = (texto ?? "").trim();
+  if (!crudo || crudo.includes("?") || crudo.length > 80) return false;
+  const t = crudo
+    .toLowerCase()
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-z\s]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  if (!t) return true; // solo emojis o signos («👍», «🙏»)
+  const PALABRA =
+    "(ok(a|ey|is)?|okk+|dale|listo|gracias|muchas|mil|muchisimas|genial|perfecto|perfecta|buenisimo|joya|barbaro|excelente|saludos|igualmente|bueno|de nada|a vos|a usted|abrazo|besos?|chau|nos vemos|hasta luego|hasta pronto|que tenga[sn]? (un )?buen(a|as)? (dia|tarde|noche|fin de semana|finde|semana)s?|lo mismo|para (vos|usted)|amable|muy|tan|super|re|ya|si|entendido|recibido|confirmado|anotado|ahi estare|alli estare|alla estare|estare (ahi|alli|alla)|nos vemos (el|ese) [a-z]+|ahi nos vemos|doctor|dr|dra|y|e|un|una)";
+  return new RegExp(`^${PALABRA}( ${PALABRA})*$`).test(t);
+}
 
 /**
  * v11 — El último mensaje es del paciente y nadie lo va a contestar solo: la
@@ -43,6 +66,7 @@ export function necesitaRespuesta(c: ConUltimos, ahora = Date.now()): boolean {
   const entrada = new Date(c.lastInboundAt).getTime();
   const ultimo = c.lastMessageAt ? new Date(c.lastMessageAt).getTime() : entrada;
   if (entrada < ultimo) return false;
+  if (esCierre(c.preview)) return false;
   return Boolean(c.handoffAt) || !c.aiEnabled || ahora - entrada >= ESPERA_IA_MS;
 }
 

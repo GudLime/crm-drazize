@@ -460,6 +460,11 @@ export const configClienteSchema = z.object({
        * apenas contesta una persona, la IA queda en pausa. 0 = se pausa al derivar.
        */
       graciaTrasDerivarMin: z.number().int().min(0).max(60).default(0),
+      /**
+       * Cómo nombran a cada profesional en los chats («padre» → «Dr. Leandro
+       * J. Azize»). Lo usa el lector para saber con quién quedó el turno.
+       */
+      aliasProfesionales: z.record(z.string().min(1).max(40), z.string().min(1).max(120)).default({}),
     })
     .optional(),
   objetos: z.array(objetoSchema).default([]),

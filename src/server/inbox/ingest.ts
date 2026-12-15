@@ -419,6 +419,9 @@ async function ingestManualEcho(
     .set({ lastMessageAt: waTimestamp, unreadCount: 0, updatedAt: new Date() })
     .where(eq(schema.conversation.id, conversation.id));
 
+  // Lo que contesta la secretaría desde el celular también mueve la etapa.
+  programarLector(organizationId, conversation.id);
+
   // War — escribirle desde el teléfono también es un intento («sin respuesta»).
   await registrarSaliente({
     organizationId,
