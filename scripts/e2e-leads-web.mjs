@@ -104,6 +104,13 @@ function habil(desde) {
   while ([0, 6].includes(d.getUTCDay())) d.setUTCDate(d.getUTCDate() + 1);
   return d.toISOString().slice(0, 10);
 }
+/** El día 1 del mes pasado. */
+function mesPasado() {
+  const d = new Date(`${hoyBA()}T12:00:00Z`);
+  d.setUTCDate(1);
+  d.setUTCMonth(d.getUTCMonth() - 1);
+  return d.toISOString().slice(0, 10);
+}
 const utc = (fecha, hora) => {
   const [h, m] = hora.split(":").map(Number);
   const d = new Date(`${fecha}T00:00:00Z`);
@@ -467,6 +474,40 @@ try {
     const hoyUN2 = (await api("/api/hoy")).json;
     ok("al elegir «No sabe» sale de la lista", r.status === 200 && !hoyUN2?.sinOrigen?.some((t) => t.turnoId === turnoUN?.id), JSON.stringify(r.json));
   }
+
+  // La historia cargada a mano: un turno que ya pasó no se pega a la
+  // consulta que la persona abrió después (sigue abierta, con su origen).
+  const opAbiertaPR = await opDe(waPR.contactId);
+  r = await api("/api/turnos", {
+    method: "POST",
+    body: {
+      contactId: waPR.contactId,
+      nombre: `Prisciliana G ${RUN}`,
+      profesionalId: profUN.id,
+      tipoId: primeraUN.id,
+      inicio: utc(mesPasado(), "08:00"),
+      forzarHorario: true,
+      sobreturno: true,
+      origen: "Página Web",
+      notas: "Hora no registrada · de la planilla",
+    },
+  });
+  ok("un turno del mes pasado se carga", r.status === 201, JSON.stringify(r.json));
+  const [opSigue] = await sql`select estado, origen from oportunidad where id = ${opAbiertaPR.id}`;
+  ok("y no toca la consulta abierta de ahora", r.json?.turno?.oportunidadId !== opAbiertaPR.id && opSigue.estado === opAbiertaPR.estado, JSON.stringify({ op: opSigue, turnoOp: r.json?.turno?.oportunidadId }));
+
+  // El resumen para la auditoría: con su llave, sin nombres ni teléfonos.
+  let resR;
+  const llaveResumen = process.env.RESUMEN_AUDITORIA_KEY;
+  resR = await fetch(`${BASE}/api/leads-web/resumen`);
+  ok("el resumen sin llave no se ve", resR.status === 401, String(resR.status));
+  resR = await fetch(`${BASE}/api/leads-web/resumen?desde=${hoyBA()}&hasta=${hoyBA()}`, { headers: { "x-api-key": llaveResumen } });
+  const textoResumen = await resR.text();
+  ok("con la llave sí", resR.status === 200, textoResumen.slice(0, 200));
+  const resumen = JSON.parse(textoResumen || "{}");
+  ok("trae los registros de hoy con su código", resumen.registrosWeb?.lista?.some((l) => l.idLead === A.id), JSON.stringify(resumen.registrosWeb).slice(0, 200));
+  ok("y ningún nombre ni teléfono", !/Prisciliana|Teodolinda|Web A |54911/.test(textoResumen), textoResumen.slice(0, 120));
+  ok("cuenta los que quedaron sin atar", typeof resumen.registrosWeb?.sinAtar === "number" && typeof resumen.turnos?.primerasConsultasSinOrigen === "number");
 
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
