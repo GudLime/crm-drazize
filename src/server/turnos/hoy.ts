@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, lt } from "drizzle-orm";
+import { and, asc, eq, gte, ilike, inArray, isNull, lt } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, dayIsoInTz, zonedWallClockToUtc } from "@/lib/time/slots";
@@ -53,7 +53,51 @@ export type HoyDto = {
   preagendas: PreagendaHoy[];
   confirmaciones: ConfirmacionManiana[];
   plantilla: EstadoPlantilla;
+  /** Primeras consultas sin origen (30 días atrás en adelante): lo que se cobra por resultado. */
+  sinOrigen: SinOrigen[];
 };
+
+export type SinOrigen = {
+  turnoId: string;
+  oportunidadId: string;
+  contactId: string;
+  conversationId: string | null;
+  nombre: string;
+  profesional: string;
+  inicio: string;
+};
+
+/** Las primeras consultas sin origen, de los últimos 30 días en adelante (no canceladas). */
+async function primerasSinOrigen(organizationId: string, desde: Date): Promise<SinOrigen[]> {
+  const filas = await getDb()
+    .select({ t: schema.turno, profesional: schema.turnoProfesional.nombre })
+    .from(schema.turno)
+    .innerJoin(schema.oportunidad, eq(schema.oportunidad.id, schema.turno.oportunidadId))
+    .innerJoin(schema.turnoProfesional, eq(schema.turnoProfesional.id, schema.turno.profesionalId))
+    .where(
+      scoped(
+        schema.turno.organizationId,
+        organizationId,
+        and(
+          gte(schema.turno.inicio, desde),
+          ilike(schema.turno.tipoNombre, "%primera%"),
+          isNull(schema.oportunidad.origen),
+          inArray(schema.oportunidad.estado, ["visito", "reservo", "compro"])
+        )
+      )
+    )
+    .orderBy(asc(schema.turno.inicio))
+    .limit(200);
+  return filas.map(({ t, profesional }) => ({
+    turnoId: t.id,
+    oportunidadId: t.oportunidadId,
+    contactId: t.contactId,
+    conversationId: t.conversationId,
+    nombre: t.nombre,
+    profesional,
+    inicio: t.inicio.toISOString(),
+  }));
+}
 
 /** Los turnos que siguen en Preagenda, de hoy en adelante. */
 async function preagendas(organizationId: string, desde: Date): Promise<PreagendaHoy[]> {
@@ -140,12 +184,13 @@ export async function leerHoy(organizationId: string, ahora = new Date()): Promi
   const zona = ajustes.zonaHoraria;
   const fecha = dayIsoInTz(ahora, zona);
   const manana = addDaysISO(fecha, 1);
-  const [pre, conf, plantilla] = await Promise.all([
+  const [pre, conf, plantilla, sinOrigen] = await Promise.all([
     preagendas(organizationId, medianoche(fecha, zona)),
     turnosDeManiana(organizationId, manana, zona),
     estadoPlantilla(organizationId, ajustes.plantillaConfirmacion),
+    primerasSinOrigen(organizationId, medianoche(addDaysISO(fecha, -30), zona)),
   ]);
-  return { fecha, manana, preagendas: pre, confirmaciones: conf, plantilla };
+  return { fecha, manana, preagendas: pre, confirmaciones: conf, plantilla, sinOrigen };
 }
 
 export class ConfirmacionError extends Error {

@@ -7,6 +7,8 @@ import { TurnosDelDia } from "@/components/turnos/turnos-del-dia";
 import { TurnosDeHoy } from "./turnos-de-hoy";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { Select } from "@/components/ui/select";
+import { ORIGEN_NO_SABE } from "@/lib/origenes";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useVocabulario } from "@/components/vocabulario";
 import { cn } from "@/lib/utils";
@@ -78,6 +80,31 @@ export function HoyClient() {
     }, 60_000);
     return () => window.clearInterval(id);
   }, [cargar]);
+
+  // Los orígenes de Ajustes → Orígenes, para la lista de primeras consultas sin origen.
+  const [origenes, setOrigenes] = useState<string[]>([]);
+  useEffect(() => {
+    void fetch("/api/origenes")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { origenes: { nombre: string }[] } | null) => setOrigenes(d?.origenes.map((o) => o.nombre) ?? []))
+      .catch(() => {});
+  }, []);
+
+  async function ponerOrigen(t: HoyDto["sinOrigen"][number], origen: string) {
+    setEnviando(t.turnoId);
+    const res = await fetch(`/api/contacts/${t.contactId}/oportunidad`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ oportunidadId: t.oportunidadId, origen }),
+    }).catch(() => null);
+    setEnviando(null);
+    if (!res?.ok) {
+      avisar("No se pudo guardar el origen", "error");
+      return;
+    }
+    avisar(`${t.nombre}: ${origen}`);
+    await cargar();
+  }
 
   async function confirmar(turnoId: string, nombre: string) {
     setEnviando(turnoId);
@@ -166,6 +193,44 @@ export function HoyClient() {
           </ul>
         )}
       </Bloque>
+
+      {hoy.sinOrigen.length > 0 && (
+        <div className="lg:col-span-2">
+          <Bloque titulo="Primeras consultas sin origen" cuenta={hoy.sinOrigen.length}>
+            <p className="text-[13px] text-text-3">De dónde llegó cada paciente nuevo. Elegilo con un toque, o «No sabe».</p>
+            <ul className="divide-y">
+              {hoy.sinOrigen.map((t) => (
+                <li key={t.turnoId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="min-w-0">
+                    <Link href={`/contacts/${t.contactId}`} className="font-semibold hover:underline">
+                      {t.nombre}
+                    </Link>
+                    <p className="text-[13px] text-text-3">
+                      {cuando(t.inicio, hoy.fecha, hoy.manana)} · {t.profesional}
+                    </p>
+                  </div>
+                  <Select
+                    value=""
+                    onValueChange={(v) => v && void ponerOrigen(t, v)}
+                    placeholder="Elegir origen"
+                    aria-label={`Origen de ${t.nombre}`}
+                    disabled={enviando === t.turnoId}
+                    className="w-56"
+                  >
+                    <option value="">Elegir origen</option>
+                    {origenes.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                    {!origenes.includes(ORIGEN_NO_SABE) && <option value={ORIGEN_NO_SABE}>{ORIGEN_NO_SABE}</option>}
+                  </Select>
+                </li>
+              ))}
+            </ul>
+          </Bloque>
+        </div>
+      )}
 
       <Bloque titulo="Turnos del día">
         <TurnosDeHoy rev={rev} onCambio={recargar} />

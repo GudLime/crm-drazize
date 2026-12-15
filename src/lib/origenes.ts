@@ -178,3 +178,10 @@ export function origenCanonico(
 export function normalizarNombreOrigen(raw: string): string {
   return raw.replace(/\s+/g, " ").trim();
 }
+
+/**
+ * Para una primera consulta el origen es obligatorio, y si la persona no sabe
+ * de dónde llegó, la recepción elige esto. Vale aunque no esté en Ajustes →
+ * Orígenes, y en Resultados se ve como un origen más.
+ */
+export const ORIGEN_NO_SABE = "No sabe";

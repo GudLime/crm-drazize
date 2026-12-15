@@ -42,3 +42,28 @@ export function splitLinks(text: string): LinkPart[] {
   if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
   return parts;
 }
+
+export type TextPart = { type: "text"; text: string } | { type: "phone"; text: string };
+
+// Un número de teléfono escrito en un mensaje: de 10 a 15 dígitos, con
+// espacios, guiones, puntos o paréntesis en el medio (11 3857-9239,
+// +54 9 11 3857 9239). Con menos de 10 dígitos es un DNI, un precio o una
+// fecha, no un teléfono con su característica.
+const PHONE_RE = /\+?\(?\d[\d\s().-]{8,20}\d/g;
+
+/** Parte un tramo de texto en texto y teléfonos. */
+export function splitPhones(text: string): TextPart[] {
+  const parts: TextPart[] = [];
+  let last = 0;
+  for (const match of text.matchAll(PHONE_RE)) {
+    const raw = match[0];
+    const digitos = raw.replace(/\D/g, "").length;
+    if (digitos < 10 || digitos > 15) continue;
+    const start = match.index ?? 0;
+    if (start > last) parts.push({ type: "text", text: text.slice(last, start) });
+    parts.push({ type: "phone", text: raw });
+    last = start + raw.length;
+  }
+  if (last < text.length) parts.push({ type: "text", text: text.slice(last) });
+  return parts;
+}

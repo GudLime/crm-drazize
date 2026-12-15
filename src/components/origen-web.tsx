@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Globe } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 
 /**
@@ -30,21 +31,67 @@ function botonLegible(b: string | null): string | null {
   return nombres[b] ?? null;
 }
 
+type Candidato = { id: string; ref: string; nombre: string; createdAt: string; conClic: boolean; origen: string | null };
+
 export function OrigenWeb({ contactId, refreshKey }: { contactId: string; refreshKey?: number }) {
   const [lead, setLead] = useState<Lead | null>(null);
+  const [candidatos, setCandidatos] = useState<Candidato[]>([]);
+  const [atando, setAtando] = useState<string | null>(null);
 
   useEffect(() => {
     let vivo = true;
     void fetch(`/api/leads-web/contacto/${contactId}`)
       .then((r) => (r.ok ? r.json() : null))
-      .then((d: { lead: Lead | null } | null) => {
-        if (vivo) setLead(d?.lead ?? null);
+      .then((d: { lead: Lead | null; candidatos?: Candidato[] } | null) => {
+        if (!vivo) return;
+        setLead(d?.lead ?? null);
+        setCandidatos(d?.candidatos ?? []);
       })
       .catch(() => {});
     return () => {
       vivo = false;
     };
   }, [contactId, refreshKey]);
+
+  async function atar(c: Candidato) {
+    setAtando(c.id);
+    const res = await fetch(`/api/leads-web/contacto/${contactId}`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ leadWebId: c.id }),
+    }).catch(() => null);
+    setAtando(null);
+    if (!res?.ok) return;
+    const d = (await res.json()) as { lead: Lead | null };
+    setLead(d.lead);
+    setCandidatos([]);
+  }
+
+  // No quedó atado solo: «¿Es esta persona?», con los registros de la web
+  // de su mismo nombre que llegaron poco antes de su primer mensaje.
+  if (!lead && candidatos.length) {
+    return (
+      <SeccionPlegable titulo="Origen" resumen="¿Vino de la web?" abiertaAlInicio>
+        <div className="space-y-2 px-1 pb-3 text-sm">
+          <p className="text-text-2">Puede ser alguien que completó la web y escribió otra cosa. ¿Es esta persona?</p>
+          {candidatos.map((c) => (
+            <div key={c.id} className="flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2">
+              <span className="min-w-0">
+                <span className="block truncate font-semibold">{c.nombre}</span>
+                <span className="text-[12px] text-text-3">
+                  {c.conClic ? "Anuncio de Google" : (c.origen ?? "Página web")} ·{" "}
+                  {new Date(c.createdAt).toLocaleString("es-AR", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" })}
+                </span>
+              </span>
+              <Button size="sm" variant="outline" disabled={atando !== null} onClick={() => void atar(c)}>
+                {atando === c.id ? "Atando…" : "Es esta persona"}
+              </Button>
+            </div>
+          ))}
+        </div>
+      </SeccionPlegable>
+    );
+  }
 
   if (!lead) return null;
   const titulo = lead.conClic ? "Anuncio de Google" : (lead.origen ?? lead.origenWeb ?? "Página web");

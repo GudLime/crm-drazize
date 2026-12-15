@@ -125,6 +125,24 @@ export function parecidoDeNombres(a: string, b: string): number {
   return corto.length >= 2 && corto.every((p) => largo.includes(p)) ? 2 : 0;
 }
 
+/**
+ * 073 — El mismo nombre de pila («Mariángeles» y «Mariángeles Parlante»):
+ * la primera palabra, de al menos tres letras. Solo para la regla de respaldo
+ * (número nuevo que no mandó el mensaje de la web), nunca sola.
+ */
+export function mismoNombreDePila(a: string | null | undefined, b: string | null | undefined): boolean {
+  const pa = palabrasDeNombre(a ?? "")[0];
+  const pb = palabrasDeNombre(b ?? "")[0];
+  return Boolean(pa && pb && pa.length >= 3 && pa === pb);
+}
+
+/**
+ * Regla de respaldo: se ata sola si el primer mensaje llega hasta 6 h después
+ * del registro; hasta 48 h, solo se sugiere («¿Es esta persona?»).
+ */
+export const VENTANA_NUMERO_NUEVO_MS = 6 * 3_600_000;
+export const VENTANA_SUGERENCIA_MS = 48 * 3_600_000;
+
 export type CandidatoLead = { id: string; nombre: string; apellido: string; motivo: string | null; createdAt: Date };
 
 /**

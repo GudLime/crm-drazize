@@ -1,5 +1,6 @@
 "use client";
 
+import { ORIGEN_NO_SABE } from "@/lib/origenes";
 import { ExternalLink } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -413,6 +414,8 @@ type FormBloqueo = {
   motivo: string;
 };
 
+/** Para la primera consulta, cuando la persona no sabe o no dice de dónde llegó. */
+
 type LlamadaWeb = { id: string; nombre: string; origen: string | null; motivo: string | null; conClic: boolean; createdAt: string };
 
 export function NuevoEnAgenda({
@@ -468,6 +471,27 @@ export function NuevoEnAgenda({
       vivo = false;
     };
   }, [contacto?.name]);
+  // El turno hereda el origen que el CRM ya sabe de esa persona: su registro
+  // de la web o su consulta abierta. La recepción lo puede cambiar.
+  const [paciente, setPaciente] = useState("");
+  useEffect(() => {
+    if (!contacto) return;
+    let vivo = true;
+    void (async () => {
+      const [web, op] = await Promise.all([
+        fetch(`/api/leads-web/contacto/${contacto.id}`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+        fetch(`/api/contacts/${contacto.id}/oportunidad`).then((r) => (r.ok ? r.json() : null)).catch(() => null),
+      ]);
+      const sabido: string | null =
+        (web as { lead?: { origen?: string | null } } | null)?.lead?.origen ??
+        (op as { abierta?: { origen?: string | null } } | null)?.abierta?.origen ??
+        null;
+      if (vivo && sabido) setOrigen((o) => o || sabido);
+    })();
+    return () => {
+      vivo = false;
+    };
+  }, [contacto]);
   function elegirLlamada(l: LlamadaWeb | null) {
     setLlamadaId(l?.id ?? null);
     if (l?.origen && origenes.includes(l.origen)) setOrigen(l.origen);
@@ -502,13 +526,16 @@ export function NuevoEnAgenda({
     setError(null);
     if (!contacto) return setError("Elegí el paciente o cargá uno nuevo");
     if (!tipoId) return setError("Elegí el tipo de consulta");
+    // En primera consulta, el origen es lo que se cobra por resultado: con un
+    // toque, o «No sabe».
+    if (!origen && /primera/i.test(tipo?.nombre ?? "")) return setError("Elegí de dónde llegó (o «No sabe»)");
     setEnviando(true);
     const res = await fetch("/api/turnos", {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         contactId: contacto.id,
-        nombre: contacto.name,
+        nombre: paciente.trim() || contacto.name,
         profesionalId,
         tipoId,
         inicio: instante(fecha, desde, zona),
@@ -522,7 +549,8 @@ export function NuevoEnAgenda({
     }).catch(() => null);
     setEnviando(false);
     if (!res?.ok) return setError(await mensajeDe(res, "No se pudo dar el turno"));
-    avisar(sobreturno ? `Sobreturno para ${contacto.name}` : `Turno para ${contacto.name}`);
+    const quien = paciente.trim() || contacto.name;
+    avisar(sobreturno ? `Sobreturno para ${quien}` : `Turno para ${quien}`);
     onCerrar();
     await onListo(fecha);
   }
@@ -590,6 +618,16 @@ export function NuevoEnAgenda({
             <Campo label="Paciente">
               <ElegirContacto value={contacto} onChange={setContacto} />
             </Campo>
+            {contacto && (
+              <Campo label="Paciente, si es otra persona">
+                <Input
+                  value={paciente}
+                  onChange={(e) => setPaciente(e.target.value)}
+                  maxLength={120}
+                  placeholder={`Ej.: el esposo o un hijo de ${contacto.name.split(" ")[0]}`}
+                />
+              </Campo>
+            )}
             {llamadas.length > 0 && (
               <fieldset className="space-y-1.5 rounded-md border border-border p-3">
                 <legend className="px-1 text-xs font-medium text-text-2">¿Llamó desde la web?</legend>
@@ -662,7 +700,7 @@ export function NuevoEnAgenda({
               )}
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <Campo label="Origen">
+              <Campo label={/primera/i.test(tipo?.nombre ?? "") ? "Origen (obligatorio)" : "Origen"}>
                 <Select value={origen} onValueChange={setOrigen} placeholder="Sin origen">
                   <option value="">Sin origen</option>
                   {origenes.map((o) => (
@@ -670,6 +708,7 @@ export function NuevoEnAgenda({
                       {o}
                     </option>
                   ))}
+                  {!origenes.includes(ORIGEN_NO_SABE) && <option value={ORIGEN_NO_SABE}>{ORIGEN_NO_SABE}</option>}
                 </Select>
               </Campo>
               <Campo label="Nota (administrativa)">

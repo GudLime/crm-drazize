@@ -1,3 +1,4 @@
+import { ORIGEN_NO_SABE } from "@/lib/origenes";
 import { asc, count, eq, isNotNull } from "drizzle-orm";
 import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
@@ -299,6 +300,7 @@ export async function ordenarOrigenes(
 
 /** Para validar en Ventas: ¿existe este nombre exacto? */
 export async function existeOrigen(organizationId: string, nombre: string): Promise<boolean> {
+  if (nombre === ORIGEN_NO_SABE) return true;
   const [fila] = await getDb()
     .select({ id: t.id })
     .from(t)

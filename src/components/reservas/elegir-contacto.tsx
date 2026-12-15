@@ -249,7 +249,7 @@ function NuevoContacto({
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         name: `${nombre.trim()} ${apellido.trim()}`.trim(),
-        phone: telefono.trim(),
+        phone: telefono.trim() || undefined,
         notes: notas.trim() || undefined,
         source: "otro",
       }),
@@ -282,9 +282,8 @@ function NuevoContacto({
             <Input value={apellido} placeholder="Pérez" onChange={(e) => setApellido(e.target.value)} />
           </Campo>
         </div>
-        <Campo label="Teléfono">
+        <Campo label="Teléfono (opcional)">
           <Input
-            required
             inputMode="tel"
             value={telefono}
             placeholder="11 2345 6789"

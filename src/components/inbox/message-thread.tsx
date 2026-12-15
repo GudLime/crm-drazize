@@ -38,6 +38,7 @@ import { cn } from "@/lib/utils";
 import { AudioPlayer } from "./audio-player";
 import { formatBytes, mediaLabel } from "./helpers";
 import { ForwardDialog } from "./forward-dialog";
+import { EscribirANumero } from "@/components/inbox/escribir-a-numero";
 import { LinkedText } from "./linked-text";
 import { QuoteBlock } from "./quote-block";
 
@@ -117,7 +118,9 @@ function MediaBlock({ media }: { media: MessageMediaDto }) {
                 <span>
                   <span className="block font-medium">{name}</span>
                   {phone && (
-                    <span className="block text-[12.5px] text-text-3">{phone}</span>
+                    <span className="block text-[12.5px]">
+                      <EscribirANumero telefono={phone} nombre={name} />
+                    </span>
                   )}
                 </span>
               </span>

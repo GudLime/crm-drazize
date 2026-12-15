@@ -160,7 +160,7 @@ const createSchema = z.object({
    * y se normaliza con `lib/telefono.ts` a E.164 sin `+`: el mismo número con
    * el que WhatsApp reporta a esa persona, para que nunca haya dos fichas.
    */
-  phone: z.string().trim().min(1, "Falta el teléfono").max(40),
+  phone: z.string().trim().max(40).optional(),
   /** 068 — Tipo de contacto elegido al darlo de alta; sin él queda sin clasificar. */
   /** v4 — Lo que la persona es (selección múltiple). */
   tiposContacto: z.array(z.enum(VALORES_TIPO_CONTACTO as [TipoContacto, ...TipoContacto[]])).max(10).optional(),
@@ -179,20 +179,26 @@ export const POST = withAuth(async (session, req: Request) => {
   if (!body.ok) return body.response;
 
   const db = getDb();
-  // 003: la identidad WhatsApp se deriva del teléfono normalizado.
-  const normalizado = normalizarTelefono(body.data.phone);
-  if (!normalizado.ok) {
-    return apiError(422, "telefono_invalido", explicarMotivoTelefono(normalizado.motivo));
+  // 003: la identidad WhatsApp se deriva del teléfono normalizado. Sin
+  // teléfono (un paciente que viene por un familiar, o que llamó al fijo) la
+  // ficha igual se crea, con una identidad propia que nunca choca con WhatsApp.
+  let phone: string | null = null;
+  if (body.data.phone) {
+    const normalizado = normalizarTelefono(body.data.phone);
+    if (!normalizado.ok) {
+      return apiError(422, "telefono_invalido", explicarMotivoTelefono(normalizado.motivo));
+    }
+    phone = normalizado.telefono;
   }
-  const phone = normalizado.telefono;
+  const id = newId("contact");
   const inserted = await db
     .insert(schema.contact)
     .values({
-      id: newId("contact"),
+      id,
       organizationId: session.organizationId,
       name: body.data.name,
       phone,
-      waIdentity: phone,
+      waIdentity: phone ?? `manual:${id}`,
       email: body.data.email?.toLowerCase() ?? null,
       notes: body.data.notes ?? null,
       source: body.data.source ?? null,

@@ -34,6 +34,7 @@ import { ImportContactsDialog } from "./import-contacts-dialog";
 import { NewContactDialog } from "./new-contact-dialog";
 import { StartConversation } from "./start-conversation";
 import { Select } from "@/components/ui/select";
+import { ElegirContacto, type ContactoElegido } from "@/components/reservas/elegir-contacto";
 import { useVocabulario } from "@/components/vocabulario";
 import {
   COMENSAL_VACIO,
@@ -531,6 +532,7 @@ export function EditDialog({
               </span>
             </span>
           </label>
+          <UnirFicha contactId={contact.id} nombre={contact.name} onUnida={onClose} />
         </div>
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
@@ -566,6 +568,61 @@ export function EditDialog({
             Guardar
           </Button>
         </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Unir una ficha repetida a esta: sus turnos, consultas, origen y registro de
+ * la web pasan acá y la otra se borra. Pide confirmación con los dos nombres.
+ */
+function UnirFicha({ contactId, nombre, onUnida }: { contactId: string; nombre: string; onUnida: () => void }) {
+  const [abierto, setAbierto] = useState(false);
+  const [otra, setOtra] = useState<ContactoElegido | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [uniendo, setUniendo] = useState(false);
+  if (!abierto) {
+    return (
+      <button type="button" className="text-[13px] text-text-2 underline-offset-2 hover:underline" onClick={() => setAbierto(true)}>
+        ¿Está repetido? Unir con otra ficha
+      </button>
+    );
+  }
+  async function unir() {
+    if (!otra) return;
+    setUniendo(true);
+    setError(null);
+    const res = await fetch(`/api/contacts/${contactId}/unir`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ otroId: otra.id }),
+    }).catch(() => null);
+    setUniendo(false);
+    if (!res?.ok) {
+      const d = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+      return setError(d?.error?.message ?? "No se pudieron unir");
+    }
+    onUnida();
+    window.location.reload();
+  }
+  return (
+    <div className="space-y-2 rounded-lg border p-3">
+      <p className="text-sm font-medium">Unir con otra ficha</p>
+      <ElegirContacto value={otra} onChange={(c) => setOtra(c && c.id !== contactId ? c : null)} />
+      {otra && (
+        <p className="text-[13px] text-text-2">
+          Los turnos, el origen y todo lo de «{otra.name}» pasan a «{nombre}», y la ficha de «{otra.name}» se borra.
+        </p>
+      )}
+      {error && <p className="text-[13px] text-danger-text">{error}</p>}
+      <div className="flex justify-end gap-2">
+        <Button size="sm" variant="ghost" onClick={() => setAbierto(false)}>
+          Cancelar
+        </Button>
+        <Button size="sm" variant="destructive" disabled={!otra || uniendo} onClick={() => void unir()}>
+          {uniendo ? "Uniendo…" : "Unir"}
+        </Button>
       </div>
     </div>
   );
