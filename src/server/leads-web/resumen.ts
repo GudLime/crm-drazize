@@ -70,6 +70,7 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
     origen: string | null;
     canal: string;
     con_clic: boolean;
+    solo_braid: boolean;
     atado: boolean;
     etapas: string[] | null;
     doctor: string | null;
@@ -78,6 +79,7 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
     await db.execute(sql`
       select l.ref, ${local("l.created_at")} as fecha, l.origen, l.canal,
         (l.gclid is not null or l.gbraid is not null or l.wbraid is not null) as con_clic,
+        (l.gclid is null and (l.gbraid is not null or l.wbraid is not null)) as solo_braid,
         (l.contact_id is not null) as atado,
         (select array_agg(c.etapa) from lead_web_conversion c where c.lead_web_id = l.id) as etapas,
         (select p.nombre from turno t join turno_profesional p on p.id = t.profesional_id
@@ -131,6 +133,8 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
           atado: l.atado,
           etapa: ultima ? etapa(ultima) : null,
           doctor: l.doctor,
+          // Con recuento «Una», Google no acepta GBRAID ni WBRAID: no va al archivo.
+          importable: l.con_clic && !l.solo_braid,
           importe: l.importe == null ? null : l.importe / 100,
         };
       }),

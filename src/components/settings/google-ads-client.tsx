@@ -16,7 +16,7 @@ import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
  */
 
 type Conversion = { etapa: string; nombre: string; activa: boolean };
-type Ultima = { ref: string; nombre: string; etapa: string; ocurrioAt: string; valorCentavos: number | null; conClic: boolean };
+type Ultima = { ref: string; nombre: string; etapa: string; ocurrioAt: string; valorCentavos: number | null; conClic: boolean; noImportable?: string | null };
 type Repaso = {
   atados: { ref: string; nombre: string; conversationId: string }[];
   oportunidadesMarcadas: number;
@@ -303,6 +303,7 @@ export function GoogleAdsClient() {
                   <span className="min-w-0 truncate">
                     <strong className="font-semibold">{u.etapa}</strong> · {u.nombre}
                     {!u.conClic && <span className="text-text-3"> · sin clic de anuncio, no va a Google</span>}
+                    {u.conClic && u.noImportable && <span className="text-text-3"> · {u.noImportable}</span>}
                   </span>
                   <span className="shrink-0 text-text-3">
                     {u.valorCentavos ? `${pesos(u.valorCentavos)} · ` : ""}

@@ -251,6 +251,34 @@ export function clicParaGoogle(l: { gclid: string | null; gbraid: string | null;
   return null;
 }
 
+/**
+ * El identificador que va al archivo: por ahora solo el gclid. Las acciones
+ * de conversión cuentan «Una» por clic, y con ese recuento Google no acepta
+ * GBRAID ni WBRAID (lo rechazó el 12/12).
+ */
+export function clicParaElArchivo(l: { gclid: string | null }) {
+  return l.gclid ? { gclid: l.gclid, gbraid: null, wbraid: null } : null;
+}
+
+/** Por qué un registro con clic de anuncio no va al archivo, o null si va. */
+export function motivoNoImportable(l: { gclid: string | null; gbraid: string | null; wbraid: string | null }): string | null {
+  if (l.gclid || !(l.gbraid || l.wbraid)) return null;
+  return "No importable: solo tiene GBRAID o WBRAID, y con recuento «Una» Google no los acepta";
+}
+
+/**
+ * La hora que va al archivo. Las importadas de la planilla no tienen segundos
+ * (17:08:00) y pueden quedar antes del clic hecho en ese mismo minuto: van al
+ * final del minuto (17:08:59). Nunca antes de la etapa anterior del mismo
+ * registro ni después de ahora.
+ */
+export function horaParaGoogle(d: Date, previa: Date | null, ahora: Date): Date {
+  const sinSegundos = d.getUTCSeconds() === 0 && d.getUTCMilliseconds() === 0;
+  let t = sinSegundos ? d.getTime() + 59_000 : d.getTime();
+  if (previa) t = Math.max(t, previa.getTime());
+  return new Date(Math.min(t, ahora.getTime()));
+}
+
 /** «2026-12-09 14:05:00» en la zona del negocio. */
 export function horaDePared(d: Date, zona: string): string {
   const p = Object.fromEntries(

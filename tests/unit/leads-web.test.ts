@@ -5,6 +5,9 @@ import {
   csvDeConversiones,
   horaDePared,
   clicParaGoogle,
+  clicParaElArchivo,
+  horaParaGoogle,
+  motivoNoImportable,
   desfasajeDeZona,
   etapasHasta,
   filaDeEjemplo,
@@ -247,5 +250,26 @@ describe("elegirMensaje", () => {
       msg("cerca", "Hola, soy Brenda Merlo, vengo de la página web.", "2026-12-11T16:38:00Z"),
     ]);
     expect(m?.conversationId).toBe("cerca");
+  });
+});
+
+describe("hora y clic para el archivo de Google Ads", () => {
+  const ahora = new Date("2026-12-15T18:00:00Z");
+  it("una hora importada sin segundos va al final del minuto", () => {
+    expect(horaParaGoogle(new Date("2026-12-04T20:08:00Z"), null, ahora).toISOString()).toBe("2026-12-04T20:08:59.000Z");
+  });
+  it("una hora real con segundos no se toca", () => {
+    expect(horaParaGoogle(new Date("2026-12-04T20:08:12.345Z"), null, ahora).toISOString()).toBe("2026-12-04T20:08:12.345Z");
+  });
+  it("nunca antes de la etapa anterior ni después de ahora", () => {
+    expect(horaParaGoogle(new Date("2026-12-04T20:08:10Z"), new Date("2026-12-04T20:08:59Z"), ahora).toISOString()).toBe("2026-12-04T20:08:59.000Z");
+    expect(horaParaGoogle(new Date("2026-12-15T18:00:00Z"), null, ahora).toISOString()).toBe(ahora.toISOString());
+  });
+  it("solo el gclid va al archivo; GBRAID y WBRAID quedan como no importables", () => {
+    expect(clicParaElArchivo({ gclid: "G" })).toEqual({ gclid: "G", gbraid: null, wbraid: null });
+    expect(clicParaElArchivo({ gclid: null })).toBeNull();
+    expect(motivoNoImportable({ gclid: null, gbraid: "B", wbraid: null })).toMatch(/No importable/);
+    expect(motivoNoImportable({ gclid: "G", gbraid: "B", wbraid: null })).toBeNull();
+    expect(motivoNoImportable({ gclid: null, gbraid: null, wbraid: null })).toBeNull();
   });
 });
