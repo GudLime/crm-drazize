@@ -533,6 +533,20 @@ try {
   ok("y no toca la consulta abierta de ahora", r.json?.turno?.oportunidadId !== opAbiertaPR.id && opSigue.estado === opAbiertaPR.estado, JSON.stringify({ op: opSigue, turnoOp: r.json?.turno?.oportunidadId }));
 
   // El resumen para la auditoría: con su llave, sin nombres ni teléfonos.
+  // Un formulario mandado dos veces: el segundo no se ata (el chat ya está
+  // atado al primero) y el resumen lo marca como duplicado, no como alerta.
+  const DU1 = lead("WXA", { nombre: "Jorgelino", apellido: `Dupl ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-WXA-${RUN}` });
+  await desdeLaWeb(endpoint, DU1);
+  const nDu = `Jorgelino ${RUN} Chat`;
+  nombres.push(nDu);
+  await escribe(nDu, `Hola, soy Jorgelino Dupl ${RUN}, vengo de la página web. Quiero consultar por un turno en el consultorio del Dr. Azize. Motivo: `);
+  await hasta(async () => (await leadDe(DU1.id))?.contact_id);
+  const DU2 = lead("WXB", { nombre: "Jorgelino Luis", apellido: `Dupl ${RUN}`, ...conAnuncio, click_id: `gclid:GCLID-WXB-${RUN}` });
+  await desdeLaWeb(endpoint, DU2);
+  await espera(1000);
+  // Solo wbraid: no va a Google, pero el origen en el CRM sigue siendo Google Ads.
+  ok("el de solo wbraid queda con origen Google Ads", (await leadDe(M.id))?.origen === "Google Ads", JSON.stringify(await leadDe(M.id)));
+
   let resR;
   const llaveResumen = process.env.RESUMEN_AUDITORIA_KEY;
   resR = await fetch(`${BASE}/api/leads-web/resumen`);
@@ -543,6 +557,12 @@ try {
   const resumen = JSON.parse(textoResumen || "{}");
   ok("trae los registros de hoy con su código", resumen.registrosWeb?.lista?.some((l) => l.idLead === A.id), JSON.stringify(resumen.registrosWeb).slice(0, 200));
   ok("y ningún nombre ni teléfono", !/Prisciliana|Teodolinda|Web A |54911/.test(textoResumen), textoResumen.slice(0, 120));
+  const du2 = resumen.registrosWeb?.lista?.find((l) => l.idLead === DU2.id);
+  ok("el formulario repetido figura como duplicado del primero", !du2?.atado && du2?.duplicadoDe === DU1.id, JSON.stringify(du2));
+  const sinAtarReales = resumen.registrosWeb?.lista?.filter((l) => !l.atado && l.conClic && !l.duplicadoDe).length;
+  ok("y no cuenta en sinAtarConClic", resumen.registrosWeb?.sinAtarConClic === sinAtarReales, JSON.stringify({ s: resumen.registrosWeb?.sinAtarConClic, sinAtarReales }));
+  const mR = resumen.registrosWeb?.lista?.find((l) => l.idLead === M.id);
+  ok("en el resumen, el de solo wbraid es Google Ads y no importable", mR?.origen === "Google Ads" && mR?.importable === false, JSON.stringify(mR));
   ok("cuenta los que quedaron sin atar", typeof resumen.registrosWeb?.sinAtar === "number" && typeof resumen.turnos?.primerasConsultasSinOrigen === "number");
 
   // Hoy avisa de los chats de anuncios que esperan respuesta, con lo que

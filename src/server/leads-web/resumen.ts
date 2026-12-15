@@ -2,6 +2,7 @@ import { sql } from "drizzle-orm";
 import { getDb } from "@/lib/db";
 import { addDaysISO, dayIsoInTz } from "@/lib/time/slots";
 import { leerAjustes } from "@/server/turnos/servicio";
+import { normalizar } from "@/lib/leads-web";
 
 /**
  * Resumen de solo lectura para la auditoría semanal de Google Ads: consultas,
@@ -67,6 +68,9 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
   const leads = filas<{
     ref: string;
     fecha: string;
+    creado: Date;
+    nombre: string;
+    apellido: string;
     origen: string | null;
     canal: string;
     con_clic: boolean;
@@ -77,7 +81,7 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
     importe: number | null;
   }>(
     await db.execute(sql`
-      select l.ref, ${local("l.created_at")} as fecha, l.origen, l.canal,
+      select l.ref, ${local("l.created_at")} as fecha, l.created_at as creado, l.nombre, l.apellido, l.origen, l.canal,
         (l.gclid is not null or l.gbraid is not null or l.wbraid is not null) as con_clic,
         (l.gclid is null and (l.gbraid is not null or l.wbraid is not null)) as solo_braid,
         (l.contact_id is not null) as atado,
@@ -90,6 +94,30 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
         and ${local("l.created_at")} between ${desde} and ${hasta}
       order by l.created_at`)
   );
+
+  // Un formulario mandado dos veces: si la misma persona (nombre de pila y
+  // último apellido) quedó atada por otro ID en ±2 días, este no es una
+  // alerta, es un duplicado de ese.
+  const atadosCerca = filas<{ ref: string; creado: Date; nombre: string; apellido: string }>(
+    await db.execute(sql`
+      select l.ref, l.created_at as creado, l.nombre, l.apellido
+      from lead_web l
+      where l.organization_id = ${organizationId} and l.contact_id is not null
+        and ${local("l.created_at")} between ${addDaysISO(desde, -2)} and ${addDaysISO(hasta, 2)}`)
+  );
+  const persona = (nombre: string, apellido: string) => {
+    const t = normalizar(`${nombre} ${apellido}`).split(" ").filter(Boolean);
+    return t.length >= 2 ? `${t[0]}|${t.at(-1)}` : null;
+  };
+  const duplicadoDe = (l: { ref: string; creado: Date; nombre: string; apellido: string }) => {
+    const yo = persona(l.nombre, l.apellido);
+    if (!yo) return null;
+    const otro = atadosCerca.find(
+      (a) => a.ref !== l.ref && persona(a.nombre, a.apellido) === yo && Math.abs(new Date(a.creado).getTime() - new Date(l.creado).getTime()) <= 2 * 86_400_000
+    );
+    return otro?.ref ?? null;
+  };
+  const dupDe = new Map(leads.filter((l) => !l.atado).map((l) => [l.ref, duplicadoDe(l)]));
 
   const etapa = (e: string) => ETIQUETA_ESTADO[e] ?? e;
   const dias: Record<string, { consultas: number; turnos: number; registrosWeb: number }> = {};
@@ -119,7 +147,9 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
       atados: leads.filter((l) => l.atado).length,
       sinAtar: leads.filter((l) => !l.atado).length,
       conClic: leads.filter((l) => l.con_clic).length,
-      sinAtarConClic: leads.filter((l) => !l.atado && l.con_clic).length,
+      // Sin contar los formularios repetidos de alguien que ya está atado por otro ID.
+      sinAtarConClic: leads.filter((l) => !l.atado && l.con_clic && !dupDe.get(l.ref)).length,
+      duplicados: leads.filter((l) => dupDe.get(l.ref)).length,
       porOrigen: contar(leads, (l) => l.origen),
       lista: leads.map((l) => {
         const hechas = (l.etapas ?? []).filter((e) => ORDEN_ETAPAS.includes(e));
@@ -131,6 +161,7 @@ export async function armarResumen(organizationId: string, opciones: { desde?: s
           canal: l.canal,
           conClic: l.con_clic,
           atado: l.atado,
+          duplicadoDe: dupDe.get(l.ref) ?? null,
           etapa: ultima ? etapa(ultima) : null,
           doctor: l.doctor,
           // Con recuento «Una», Google no acepta GBRAID ni WBRAID: no va al archivo.
