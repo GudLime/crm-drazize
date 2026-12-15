@@ -13,7 +13,12 @@ const cuerpo = z.object({
   /** Solo decir qué haría, sin tocar nada. */
   ensayo: z.boolean().default(true),
   limite: z.number().int().min(1).max(300).default(100),
+  /** Saltear los primeros N (para repasar por partes). */
+  desdeElNumero: z.number().int().min(0).default(0),
 });
+
+/** Cuántos chats se leen a la vez. */
+const A_LA_VEZ = 5;
 
 /**
  * Repasa los chats cuya consulta quedó en Recibido, Conoce información o
@@ -24,7 +29,7 @@ export const POST = withAdmin(async (session, req: Request) => {
   if (!turnosEnabled()) return new Response(null, { status: 404 });
   const body = await parseBody(req, cuerpo);
   if (!body.ok) return body.response;
-  const { desde, ensayo, limite } = body.data;
+  const { desde, ensayo, limite, desdeElNumero } = body.data;
   const filas = (await getDb().execute(sql`
     select c.id, c.contact_id as "contactId", ct.name as nombre
     from conversation c
@@ -39,16 +44,20 @@ export const POST = withAdmin(async (session, req: Request) => {
       )
       and exists (select 1 from message m where m.conversation_id = c.id and m.direction = 'out')
     order by c.last_message_at desc
-    limit ${limite}
+    limit ${limite} offset ${desdeElNumero}
   `)) as unknown as Array<{ id: string; contactId: string; nombre: string }>;
   const resultados: Array<{ conversationId: string; nombre: string } & Partial<LecturaConsultorio> & { error?: string }> = [];
-  for (const f of filas) {
-    try {
-      const r = await leerConsultorio(session.organizationId, f.id, f.contactId, { ensayo });
-      if (r && r.etapa) resultados.push({ conversationId: f.id, nombre: f.nombre, ...r });
-    } catch (err) {
-      resultados.push({ conversationId: f.id, nombre: f.nombre, error: err instanceof Error ? err.message : String(err) });
-    }
+  for (let i = 0; i < filas.length; i += A_LA_VEZ) {
+    await Promise.all(
+      filas.slice(i, i + A_LA_VEZ).map(async (f) => {
+        try {
+          const r = await leerConsultorio(session.organizationId, f.id, f.contactId, { ensayo });
+          if (r && r.etapa) resultados.push({ conversationId: f.id, nombre: f.nombre, ...r });
+        } catch (err) {
+          resultados.push({ conversationId: f.id, nombre: f.nombre, error: err instanceof Error ? err.message : String(err) });
+        }
+      })
+    );
   }
   return Response.json({ revisados: filas.length, cambios: resultados });
 });
