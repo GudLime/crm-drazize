@@ -3,6 +3,7 @@ import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 import { addDaysISO, dayIsoInTz, zonedWallClockToUtc } from "@/lib/time/slots";
 import { fechaLarga } from "@/lib/reservas-agente";
+import { esCierre } from "@/lib/filtros-bandeja";
 import { countVariables } from "@/lib/templates";
 import { sendTemplate } from "@/server/whatsapp/templates";
 import { leerAjustes } from "./servicio";
@@ -83,6 +84,7 @@ async function anunciosSinResponder(organizationId: string, ahora: Date): Promis
   const espera = new Date(ahora.getTime() - ESPERA_IA_MS);
   const filas = (await getDb().execute(sql`
     select c.id as "conversationId", c.contact_id as "contactId", ct.name as nombre, c.last_inbound_at as "ultimo",
+      (select m.text from message m where m.conversation_id = c.id order by m.created_at desc limit 1) as texto,
       coalesce(
         (select 'Google Ads' from lead_web l where l.contact_id = c.contact_id and l.organization_id = c.organization_id
            and (l.gclid is not null or l.gbraid is not null or l.wbraid is not null or l.origen = 'Google Ads') limit 1),
@@ -100,9 +102,10 @@ async function anunciosSinResponder(organizationId: string, ahora: Date): Promis
       and (c.handoff_at is not null or c.ai_enabled = false or c.last_inbound_at <= ${espera.toISOString()}::timestamp)
     order by c.last_inbound_at asc
     limit 200
-  `)) as unknown as Array<{ conversationId: string; contactId: string; nombre: string; ultimo: Date | string; origen: string | null }>;
+  `)) as unknown as Array<{ conversationId: string; contactId: string; nombre: string; ultimo: Date | string; origen: string | null; texto: string | null }>;
   return filas
-    .filter((f) => f.origen)
+    // Un «gracias» o un «ok» que cierra la charla no espera respuesta.
+    .filter((f) => f.origen && !esCierre(f.texto))
     .map((f) => {
       const ultimo = new Date(f.ultimo instanceof Date ? f.ultimo : `${String(f.ultimo).replace(" ", "T")}Z`);
       return {

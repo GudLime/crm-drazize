@@ -120,6 +120,31 @@ export function aiMockCompletion(messages: InMessage[]): string {
     return JSON.stringify({ veredicto: "verde", hallazgos: [] });
   }
 
+  // El lector del consultorio: «Quedamos el DD/MM a las HH:MM con <doctor>»
+  // es un turno confirmado; «le paso los valores» es Conoce información.
+  if (system.includes("para saber en qué quedó el turno")) {
+    const anio = /de (\d{4})/.exec(system)?.[1] ?? String(new Date().getUTCFullYear());
+    const nombres = (/Profesionales: (.+?)\.(?: En los chats|$)/m.exec(system)?.[1] ?? "").split(", ").filter(Boolean);
+    const consultorio = lastUser
+      .split("\n")
+      .filter((l) => l.includes("Consultorio:"))
+      .map((l) => l.replace(/^\[[^\]]*\]/, ""))
+      .join("\n");
+    const fecha = /(\d{1,2})\/(\d{1,2})/.exec(consultorio);
+    const hora = /(\d{1,2}):(\d{2})/.exec(consultorio);
+    if (/quedamos|le confirmo el turno/i.test(consultorio) && fecha && hora) {
+      return JSON.stringify({
+        etapa: "confirmado",
+        fecha: `${anio}-${fecha[2]!.padStart(2, "0")}-${fecha[1]!.padStart(2, "0")}`,
+        hora: `${hora[1]!.padStart(2, "0")}:${hora[2]}`,
+        doctor: nombres.find((n) => consultorio.includes(n)) ?? null,
+        primeraVez: true,
+      });
+    }
+    if (/valor|\$/i.test(consultorio)) return JSON.stringify({ etapa: "conoce_informacion", fecha: null, hora: null, doctor: null, primeraVez: null });
+    return JSON.stringify({ etapa: null, fecha: null, hora: null, doctor: null, primeraVez: null });
+  }
+
   // 036 — Lo demás es un cerebro pensando por `/api/bot/llm`: texto de eco,
   // determinista. El agente que contestaba con acciones JSON ya no existe.
   return `Respuesta de prueba sobre: ${lastUser.slice(0, 80)}`;

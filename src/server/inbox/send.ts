@@ -55,6 +55,7 @@ import {
   validateOutgoing,
 } from "@/server/whatsapp/media";
 import { registrarSaliente } from "@/server/oportunidad-historial";
+import { programarLector } from "@/server/lector";
 
 /** Error tipado del envío; `code` mapea a HTTP en la capa de API. */
 export class SendError extends Error {
@@ -536,6 +537,10 @@ export async function sendText(input: {
     origin: input.aiGenerated ? "ai" : "operator",
     cita,
   });
+
+  // Lo que contesta una persona desde el CRM también mueve la etapa (lo de la
+  // IA lo lee con la ráfaga del paciente).
+  if (!input.aiGenerated) programarLector(input.organizationId, input.conversationId);
 
   return { messageId };
 }
