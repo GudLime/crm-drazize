@@ -95,6 +95,10 @@
     "aliasProfesionales": {
       "padre": "Dr. Leandro J. Azize",
       "hijo": "Dr. Leandro Azize"
+    },
+    "origenPacienteAnterior": {
+      "nombre": "Paciente anterior",
+      "antesDe": "2026-12-11"
     }
   }
 }
