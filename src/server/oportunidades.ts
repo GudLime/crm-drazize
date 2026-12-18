@@ -303,7 +303,7 @@ async function origenHeredado(organizationId: string, contactId: string): Promis
       and(
         eq(schema.conversation.organizationId, organizationId),
         eq(schema.conversation.contactId, contactId),
-        sql`${schema.message.createdAt} < ${anterior.antesDe}::timestamp`
+        sql`coalesce(${schema.message.waTimestamp}, ${schema.message.createdAt}) < ${anterior.antesDe}::timestamp`
       )
     )
     .limit(1);

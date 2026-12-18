@@ -55,7 +55,7 @@ export const POST = withAdmin(async (session, req: Request) => {
         and exists (
           select 1 from message m join conversation c on c.id = m.conversation_id
           where c.organization_id = o.organization_id and c.contact_id = o.contact_id
-            and m.created_at < ${anterior.antesDe}::timestamp
+            and coalesce(m.wa_timestamp, m.created_at) < ${anterior.antesDe}::timestamp
         )`)
   );
 
