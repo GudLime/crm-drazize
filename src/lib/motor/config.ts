@@ -346,6 +346,8 @@ const vocabularioOportunidadSchema = z.object({
 export const PANTALLAS_MENU = [
   // v11 — El día del consultorio (bandera TURNOS): preagendas, chats y turnos de hoy.
   "hoy",
+  // Turnera — la lista del día por doctor que comparten la recepción y los consultorios (bandera TURNOS).
+  "turnera",
   "inicio",
   "inbox",
   "pipeline",

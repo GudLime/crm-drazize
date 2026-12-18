@@ -3,6 +3,7 @@ import {
   CalendarClock,
   CalendarDays,
   ChartColumn,
+  ClipboardList,
   FlaskConical,
   House,
   Inbox,
@@ -99,6 +100,8 @@ export function appNavGroups({
   poner("inicio", { href: "/inicio", label: "Inicio", icon: House });
   // v11 — El día del consultorio: solo con turnos, y solo si el cliente lo pone en su menú.
   poner("hoy", { href: "/hoy", label: "Hoy", icon: Sun }, turnos && Boolean(v.menu.trabajo?.includes("hoy")));
+  // Turnera — solo con turnos y si el cliente la pone en su menú.
+  poner("turnera", { href: "/turnera", label: "Turnera", icon: ClipboardList }, turnos && Boolean(v.menu.trabajo?.includes("turnera")));
   poner("inbox", { href: "/inbox", label: "Bandeja", icon: Inbox, badge: true });
   poner("pipeline", { href: "/pipeline", label: "Pipeline", icon: Kanban }, admin);
   poner("contacts", { href: "/contacts", label: "Contactos", icon: Users });
