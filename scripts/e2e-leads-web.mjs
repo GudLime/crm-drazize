@@ -610,6 +610,12 @@ try {
   const nTurnosCel = (await sql`select count(*)::int as n from turno where contact_id = ${waCel.contactId}`)[0].n;
   ok("leerlo otra vez no duplica el turno", nTurnosCel === 1, String(nTurnosCel));
 
+  // Poner al día los orígenes: el ensayo cuenta y no toca nada.
+  const sinOrigenAntes = (await sql`select count(*)::int as n from oportunidad where organization_id = ${org} and origen is null`)[0].n;
+  r = await api("/api/oportunidades/origen-anterior", { method: "POST", body: { ensayo: true } });
+  const sinOrigenDespues = (await sql`select count(*)::int as n from oportunidad where organization_id = ${org} and origen is null`)[0].n;
+  ok("el ensayo de orígenes cuenta sin tocar", r.status === 200 && typeof r.json?.pacientesAnteriores === "number" && sinOrigenAntes === sinOrigenDespues, JSON.stringify(r.json));
+
   // --- Las etapas ---
   r = await api(`/api/oportunidades/${opA.id}/estado`, { method: "PATCH", body: { estado: "conoce_informacion" } });
   ok("pasa a Conoce información", r.status === 200, JSON.stringify(r.json));

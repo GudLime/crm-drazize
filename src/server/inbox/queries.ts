@@ -87,6 +87,19 @@ export async function listConversations(
       and o.estado = 'compro'
   )`;
 
+  // Turnos — con qué doctor se atiende: el elegido a mano o el de su último turno.
+  const doctorSql = sql<{ id: string; nombre: string; orden: number; aMano: boolean } | null>`(
+    select json_build_object('id', p.id, 'nombre', p.nombre, 'orden', p.orden, 'aMano', ${schema.contact.profesionalId} is not null)
+    from turno_profesional p
+    where p.organization_id = ${schema.conversation.organizationId}
+      and p.id = coalesce(
+        ${schema.contact.profesionalId},
+        (select t.profesional_id from turno t
+          where t.organization_id = ${schema.conversation.organizationId} and t.contact_id = ${schema.contact.id}
+          order by t.inicio desc limit 1)
+      )
+  )`;
+
   const rows = await db
     .select({
       conversation: schema.conversation,
@@ -96,6 +109,7 @@ export async function listConversations(
       anuncio: anuncioDeLista,
       oportunidad: oportunidadSql,
       paciente: pacienteSql,
+      doctor: doctorSql,
     })
     .from(schema.conversation)
     .innerJoin(
@@ -126,7 +140,7 @@ export async function listConversations(
       aAnuncioDeLista(r.anuncio),
       aOportunidadDeLista(r.oportunidad, r.conversation.lastInboundAt)
     );
-    return r.paciente ? { ...dto, contact: { ...dto.contact, paciente: true } } : dto;
+    return { ...dto, contact: { ...dto.contact, ...(r.paciente ? { paciente: true } : {}), doctor: r.doctor ?? null } };
   });
 }
 

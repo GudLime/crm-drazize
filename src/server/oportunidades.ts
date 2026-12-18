@@ -1,4 +1,4 @@
-import { asc, count, desc, eq, inArray, notInArray } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, notInArray, sql } from "drizzle-orm";
 import { existeOrigen } from "@/server/origenes";
 import { origenDelPrimerMensaje } from "@/server/origen-por-mensaje";
 import { esDeLaEmpresa } from "@/server/de-la-empresa";
@@ -283,6 +283,33 @@ async function conRespuestaPrevia(
  * la devuelve. Idempotente también ante dos pedidos a la vez: el índice único
  * parcial frena al segundo y aquí se devuelve la que ganó.
  */
+/** El origen de la consulta anterior del contacto o, si escribía antes de usar el CRM, el de paciente anterior. */
+async function origenHeredado(organizationId: string, contactId: string): Promise<string | null> {
+  const db = getDb();
+  const [previa] = await db
+    .select({ origen: schema.oportunidad.origen })
+    .from(schema.oportunidad)
+    .where(scoped(schema.oportunidad.organizationId, organizationId, and(eq(schema.oportunidad.contactId, contactId), isNotNull(schema.oportunidad.origen))))
+    .orderBy(desc(schema.oportunidad.createdAt))
+    .limit(1);
+  if (previa?.origen) return previa.origen;
+  const anterior = (await vocabulario()).origenPacienteAnterior;
+  if (!anterior) return null;
+  const [viejo] = await db
+    .select({ id: schema.message.id })
+    .from(schema.message)
+    .innerJoin(schema.conversation, eq(schema.conversation.id, schema.message.conversationId))
+    .where(
+      and(
+        eq(schema.conversation.organizationId, organizationId),
+        eq(schema.conversation.contactId, contactId),
+        sql`${schema.message.createdAt} < ${anterior.antesDe}::timestamp`
+      )
+    )
+    .limit(1);
+  return viejo ? anterior.nombre : null;
+}
+
 export async function abrirOportunidad(
   organizationId: string,
   contactId: string,
@@ -306,7 +333,11 @@ export async function abrirOportunidad(
     throw new VentasError(409, "de_la_empresa", "Es un contacto de la empresa: no se le abren oportunidades solas");
   }
   // v7 — El origen sale del primer mensaje cuando es de un portal (Zonaprop…).
-  const origen = await origenDelPrimerMensaje(organizationId, contactId);
+  // Si no, el de su consulta anterior (vuelve el mismo paciente) o, si ya
+  // escribía antes de usar el CRM, el de paciente anterior.
+  const origen =
+    (await origenDelPrimerMensaje(organizationId, contactId)) ??
+    (await origenHeredado(organizationId, contactId));
   try {
     const [nueva] = await getDb()
       .insert(schema.oportunidad)

@@ -6,6 +6,7 @@ import { useIconosDeOrigen } from "@/components/inicio/oportunidades-de-inicio";
 import { colorDeEtapa } from "@/lib/colores-etapa";
 import { MenuAsignarChat } from "@/components/inbox/asignar-chat";
 import { MenuChat } from "@/components/inbox/menu-chat";
+import { colorDe } from "@/components/turnos/agenda-comun";
 import { useAvisoGuardado } from "@/components/ui/aviso-guardado";
 import { useEffect, useRef, useState } from "react";
 import { Clock3, Inbox, SlidersHorizontal, Search, Sparkles, UserRound, X } from "lucide-react";
@@ -139,6 +140,30 @@ export function ConversationList({
       return Object.keys(resto).length === Object.keys(m).length ? m : resto;
     });
   }, [conversationsProp]);
+  // Turnos — los doctores, para elegir con cuál se atiende cada chat (clic derecho).
+  const [doctores, setDoctores] = useState<{ id: string; nombre: string; color: string }[]>([]);
+  useEffect(() => {
+    void fetch("/api/turnos/configuracion")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { profesionales?: { id: string; nombre: string; activo: boolean; orden: number }[] } | null) =>
+        setDoctores(
+          (d?.profesionales ?? [])
+            .filter((p) => p.activo)
+            .sort((a, b) => a.orden - b.orden)
+            .map((p) => ({ id: p.id, nombre: p.nombre, color: colorDe(p.orden) }))
+        )
+      )
+      .catch(() => {});
+  }, []);
+  async function ponerDoctor(c: ConversationDto, profesionalId: string | null) {
+    const res = await fetch(`/api/contacts/${c.contact.id}`, {
+      method: "PATCH",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ profesionalId }),
+    }).catch(() => null);
+    if (!res?.ok) return avisar("No se pudo guardar el doctor", "error");
+    avisar(profesionalId ? `${c.contact.name}: ${doctores.find((d) => d.id === profesionalId)?.nombre ?? "doctor"}` : `${c.contact.name}: sin doctor elegido`);
+  }
   async function marcar(c: ConversationDto, noLeido: boolean) {
     setMarcadas((m) => ({ ...m, [c.id]: noLeido ? Math.max(c.unreadCount, 1) : 0 }));
     const res = await fetch(`/api/conversations/${c.id}`, {
@@ -297,11 +322,13 @@ export function ConversationList({
     no_leidos: "No leídos",
   };
   const visible = porPestana[filter];
+  const sinLeer = conversations.filter((c) => ((marcadas[c.id] ?? c.unreadCount) > 0)).length;
   visibleRef.current = visible.map((c) => c.id);
   const pestanas: { id: typeof filter; label: string; count: number }[] = (pestanasDelCliente ?? ["abiertos", "cerrados"]).map((id) => ({
     id,
     label: NOMBRE_PESTANA[id],
-    count: porPestana[id].length,
+    // Como WhatsApp: cada pestaña cuenta los chats sin leer, no todos.
+    count: porPestana[id].filter((c) => ((marcadas[c.id] ?? c.unreadCount) > 0)).length,
   }));
   const nFiltros =
     (stage !== "all" ? 1 : 0) +
@@ -362,7 +389,7 @@ export function ConversationList({
       <header className="border-b px-4 pb-3 pt-3.5">
         <div className="flex items-center gap-2">
           <h2 className="text-[17px] font-bold tracking-tight">Bandeja</h2>
-          <span className="font-mono text-[12px] text-text-3">{conversations.length}</span>
+          {sinLeer > 0 && <span className="font-mono text-[12px] text-text-3">{sinLeer} sin leer</span>}
           {/* v11 — Un consultorio no reparte chats (`bandeja.deTodos`): siempre los de todos, sin el menú. */}
           {responsable && !voc.bandeja.deTodos && (
             <Select
@@ -429,7 +456,8 @@ export function ConversationList({
             >
               {pestanas.map((f) => (
                 <option key={f.id} value={f.id}>
-                  {f.label} · {f.count}
+                  {f.label}
+                  {f.count ? ` · ${f.count}` : ""}
                 </option>
               ))}
             </Select>
@@ -450,7 +478,7 @@ export function ConversationList({
                 )}
               >
                 {f.label}
-                <span className="font-mono text-[11px] font-medium text-text-3">{f.count}</span>
+                {f.count > 0 && <span className="font-mono text-[11px] font-medium text-text-3">{f.count}</span>}
               </button>
             ))}
           </div>
@@ -590,6 +618,9 @@ export function ConversationList({
             setMenuAsignar({ contactId: c.contact.id, nombre: c.contact.name, x, y });
           }}
           onCerrar={() => setMenuChat(null)}
+          doctores={doctores}
+          doctorActual={menuChat.c.contact.doctor?.aMano ? menuChat.c.contact.doctor.id : null}
+          onDoctor={(id) => void ponerDoctor(menuChat.c, id)}
         />
       )}
       {menuAsignar && (
@@ -751,6 +782,15 @@ export function ConversationList({
                         {etiquetas && c.oportunidad?.estado === "visito" && !c.oportunidad.archivada && (
                           <span className="inline-flex items-center rounded-full border border-border-strong bg-chip px-2 py-0.5 text-[11px] font-medium text-text-2">
                             Pide turno
+                          </span>
+                        )}
+                        {c.contact.doctor && (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
+                            style={{ background: colorDe(c.contact.doctor.orden) }}
+                            title={c.contact.doctor.aMano ? "Elegido en la Bandeja" : "Por su último turno"}
+                          >
+                            {c.contact.doctor.nombre}
                           </span>
                         )}
                         {etiquetas && c.contact.paciente && (

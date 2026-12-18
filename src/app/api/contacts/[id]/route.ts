@@ -71,6 +71,8 @@ const patchSchema = z.object({
    * borrara lo recién descubierto al otro.
    */
   ficha: z.record(z.string(), z.unknown()).optional(),
+  /** Turnos — con qué doctor se atiende (lo elige la recepción en la Bandeja); `null` = el de su último turno. */
+  profesionalId: z.string().min(1).max(40).nullable().optional(),
 });
 
 export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
@@ -105,6 +107,17 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     set.archivedAt = body.data.archived ? new Date() : null;
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
+  if (body.data.profesionalId !== undefined) {
+    if (body.data.profesionalId) {
+      const [p] = await getDb()
+        .select({ id: schema.turnoProfesional.id })
+        .from(schema.turnoProfesional)
+        .where(scoped(schema.turnoProfesional.organizationId, session.organizationId, eq(schema.turnoProfesional.id, body.data.profesionalId)))
+        .limit(1);
+      if (!p) return apiError(422, "profesional_inexistente", "Ese profesional no existe");
+    }
+    set.profesionalId = body.data.profesionalId;
+  }
 
   const db = getDb();
   const updated = await db
@@ -120,7 +133,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     .returning();
   if (!updated[0]) return apiError(404, "not_found", "Contacto no encontrado");
   // El nombre nuevo se ve enseguida en la Bandeja y en el encabezado del chat.
-  if (body.data.name !== undefined) {
+  if (body.data.name !== undefined || body.data.profesionalId !== undefined) {
     const convs = await getDb()
       .select({ id: schema.conversation.id })
       .from(schema.conversation)
