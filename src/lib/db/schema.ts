@@ -163,6 +163,11 @@ export const contact = pgTable(
     tiposContacto: text("tipos_contacto").array().notNull().default(sql`'{}'::text[]`),
     /** Business-Scoped User ID si se conoce (003). */
     waUserId: text("wa_user_id"),
+    /**
+     * Turnos — el profesional con el que se atiende, elegido a mano en la
+     * Bandeja. Sin elegir, la Bandeja usa el de su último turno.
+     */
+    profesionalId: text("profesional_id"),
     name: text("name").notNull(),
     /**
      * Quién puso este nombre.

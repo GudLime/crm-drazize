@@ -63,6 +63,8 @@ export type Vocabulario = {
   graciaTrasDerivarMin: number;
   /** Cómo nombran a cada profesional en los chats (alias → nombre). */
   aliasProfesionales: Record<string, string>;
+  /** Quien escribía antes de usar el CRM y no vino por la web: el origen que toma solo. */
+  origenPacienteAnterior: { nombre: string; antesDe: string } | null;
   inmobiliario: boolean;
   cierrePorSinRespuesta: boolean;
   /** El menú de este cliente: orden de Trabajo, nombres y pantallas apagadas. */
@@ -98,6 +100,7 @@ export const VOCABULARIO_POR_DEFECTO: Vocabulario = {
   mensajeTurnoPedido: null,
   graciaTrasDerivarMin: 0,
   aliasProfesionales: {},
+  origenPacienteAnterior: null,
   inmobiliario: true,
   cierrePorSinRespuesta: true,
   menu: { trabajo: null, nombres: {}, ocultas: [], interruptorIa: false },
@@ -131,7 +134,8 @@ export function vocabularioDe(
   const mensajeTurnoPedido = config?.agente?.turnoPedido ?? null;
   const graciaTrasDerivarMin = config?.agente?.graciaTrasDerivarMin ?? 0;
   const aliasProfesionales = config?.agente?.aliasProfesionales ?? {};
-  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, pausarIaAlResponder, mensajeTurnoPedido, graciaTrasDerivarMin, aliasProfesionales, bandeja };
+  const origenPacienteAnterior = config?.agente?.origenPacienteAnterior ?? null;
+  if (!o) return { ...VOCABULARIO_POR_DEFECTO, inmobiliario, menu, inicio, fichaEnElChat, pausarIaAlResponder, mensajeTurnoPedido, graciaTrasDerivarMin, aliasProfesionales, origenPacienteAnterior, bandeja };
   const estados = o.estados.map((e) => ({ value: e.estado, label: e.nombre }));
   const visibles = new Set(estados.map((e) => e.value));
   const ganadaEnElCierre = Boolean(o.pasoDeCierre);
@@ -157,6 +161,7 @@ export function vocabularioDe(
     mensajeTurnoPedido,
     graciaTrasDerivarMin,
     aliasProfesionales,
+    origenPacienteAnterior,
     inmobiliario,
     cierrePorSinRespuesta: o.cierrePorSinRespuesta,
     menu,

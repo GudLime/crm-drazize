@@ -4,7 +4,6 @@ import { MessageCircle, Send } from "lucide-react";
 import Link from "next/link";
 import { useCallback, useEffect, useState } from "react";
 import { TurnosDelDia } from "@/components/turnos/turnos-del-dia";
-import { TurnosDeHoy } from "./turnos-de-hoy";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Select } from "@/components/ui/select";
@@ -57,6 +56,9 @@ export function HoyClient() {
   const [enviando, setEnviando] = useState<string | null>(null);
   // Marcar en un bloque recarga los otros: los turnos de hoy salen de la misma agenda.
   const [rev, setRev] = useState(0);
+  // Dos pestañas: los turnos del día (lo que más se mira) y lo que hay que responder.
+  const [pestana, setPestana] = useState<"turnos" | "pendientes">("turnos");
+  const [verTodos, setVerTodos] = useState(false);
 
   const cargar = useCallback(async () => {
     const res = await fetch("/api/hoy").catch(() => null);
@@ -67,11 +69,6 @@ export function HoyClient() {
     setError(null);
     setHoy((await res.json()) as HoyDto);
   }, []);
-
-  const recargar = useCallback(() => {
-    setRev((r) => r + 1);
-    void cargar();
-  }, [cargar]);
 
   useEffect(() => {
     void cargar();
@@ -157,120 +154,39 @@ export function HoyClient() {
           ? `La plantilla «${p.nombre}» no está cargada en Plantillas.`
           : `La plantilla «${p.nombre}» espera la aprobación de Meta. Mientras tanto, confirmá desde cada chat.`;
 
+  const porResponder = hoy.anunciosSinResponder.length + hoy.preagendas.length + hoy.sinOrigen.length;
+
   return (
-    <div className="mx-auto grid max-w-6xl gap-4 lg:grid-cols-2">
-      {hoy.anunciosSinResponder.length > 0 && (
-        <div className="lg:col-span-2">
-          <Bloque titulo="Escribieron desde Google Ads o la web" cuenta={hoy.anunciosSinResponder.length}>
-            <p className="text-[13px] text-text-3">Esperan respuesta. Pasadas 24 h del último mensaje, WhatsApp solo deja escribirles con plantilla.</p>
-            <ul className="divide-y">
-              {hoy.anunciosSinResponder.map((a) => {
-                const resta = Date.parse(a.vence) - Date.now();
-                return (
-                  <li key={a.conversationId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                    <div className="min-w-0">
-                      <p className="font-semibold">{a.nombre}</p>
-                      <p className="text-[13px] text-text-3">{a.origen}</p>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={resta <= POR_VENCER_MS ? "destructive" : "secondary"}>{etiquetaVence(Math.max(0, resta))}</Badge>
-                      <Link href={`/inbox?contact=${a.contactId}`} className={buttonVariants({ size: "sm" })}>
-                        <MessageCircle className="mr-1 h-4 w-4" strokeWidth={1.8} />
-                        Responder
-                      </Link>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </Bloque>
-        </div>
-      )}
-      <Bloque titulo={`${nombreEstado(voc, "visito")} para confirmar`} cuenta={hoy.preagendas.length}>
-        {hoy.preagendas.length === 0 ? (
-          <p className="text-sm text-text-3">No hay turnos esperando confirmación.</p>
-        ) : (
-          <ul className="divide-y">
-            {hoy.preagendas.map((t) => (
-              <li key={t.turnoId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                <div className="min-w-0">
-                  <Link href={`/contacts/${t.contactId}`} className="font-semibold hover:underline">
-                    {t.nombre}
-                  </Link>
-                  <p className="text-[13px] text-text-3">
-                    {cuando(t.inicio, hoy.fecha, hoy.manana)} · {t.profesional} · {t.tipo}
-                    {t.porLaIa ? " · lo dio la IA" : ""}
-                  </p>
-                </div>
-                <div className="flex gap-1.5">
-                  {t.conversationId && (
-                    <Link
-                      href={`/inbox?conversation=${t.conversationId}`}
-                      className={buttonVariants({ variant: "ghost", size: "sm" })}
-                      aria-label={`Abrir el chat de ${t.nombre}`}
-                    >
-                      <MessageCircle className="size-4" />
-                    </Link>
-                  )}
-                  <Button size="sm" onClick={() => void confirmar(t.turnoId, t.nombre)} disabled={enviando === t.turnoId}>
-                    Confirmar
-                  </Button>
-                </div>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Bloque>
-
-      {hoy.sinOrigen.length > 0 && (
-        <div className="lg:col-span-2">
-          <Bloque titulo="Primeras consultas sin origen" cuenta={hoy.sinOrigen.length}>
-            <p className="text-[13px] text-text-3">De dónde llegó cada paciente nuevo. Elegilo con un toque, o «No sabe».</p>
-            <ul className="divide-y">
-              {hoy.sinOrigen.map((t) => (
-                <li key={t.turnoId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
-                  <div className="min-w-0">
-                    <Link href={`/contacts/${t.contactId}`} className="font-semibold hover:underline">
-                      {t.nombre}
-                    </Link>
-                    <p className="text-[13px] text-text-3">
-                      {cuando(t.inicio, hoy.fecha, hoy.manana)} · {t.profesional}
-                    </p>
-                  </div>
-                  <Select
-                    value=""
-                    onValueChange={(v) => v && void ponerOrigen(t, v)}
-                    placeholder="Elegir origen"
-                    aria-label={`Origen de ${t.nombre}`}
-                    disabled={enviando === t.turnoId}
-                    className="w-56"
-                  >
-                    <option value="">Elegir origen</option>
-                    {origenes.map((o) => (
-                      <option key={o} value={o}>
-                        {o}
-                      </option>
-                    ))}
-                    {!origenes.includes(ORIGEN_NO_SABE) && <option value={ORIGEN_NO_SABE}>{ORIGEN_NO_SABE}</option>}
-                  </Select>
-                </li>
-              ))}
-            </ul>
-          </Bloque>
-        </div>
-      )}
-
-      <Bloque titulo="Turnos del día">
-        <TurnosDeHoy rev={rev} onCambio={recargar} />
-      </Bloque>
-
-      <div className="lg:col-span-2">
-        <Bloque titulo="Turnos de hoy">
-          <TurnosDelDia key={rev} embebido />
-        </Bloque>
+    <div className="mx-auto max-w-6xl space-y-4">
+      <div className="flex gap-1 border-b" role="tablist">
+        {(
+          [
+            ["turnos", "Turnos de hoy", 0],
+            ["pendientes", "Por responder", porResponder],
+          ] as const
+        ).map(([id, label, n]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            aria-selected={pestana === id}
+            onClick={() => setPestana(id)}
+            className={cn(
+              "-mb-px flex items-center gap-2 border-b-2 px-3 py-2 text-[14px] font-semibold",
+              pestana === id ? "border-foreground text-foreground" : "border-transparent text-text-3 hover:text-foreground"
+            )}
+          >
+            {label}
+            {n > 0 && <Badge variant={hoy.anunciosSinResponder.some((a) => Date.parse(a.vence) - Date.now() <= POR_VENCER_MS) ? "destructive" : "secondary"}>{n}</Badge>}
+          </button>
+        ))}
       </div>
 
-      <div className="lg:col-span-2">
+      {pestana === "turnos" ? (
+        <div className="space-y-4">
+          <Bloque titulo="Turnos de hoy">
+            <TurnosDelDia key={rev} embebido />
+          </Bloque>
         <Bloque
           titulo="Confirmaciones de mañana"
           cuenta={pendientes}
@@ -307,7 +223,118 @@ export function HoyClient() {
             </ul>
           )}
         </Bloque>
-      </div>
+        </div>
+      ) : (
+        <div className="space-y-4">
+          {porResponder === 0 && <p className="text-sm text-text-3">No hay nada pendiente. 🎉</p>}
+      {hoy.anunciosSinResponder.length > 0 && (
+        <div>
+          <Bloque titulo="Escribieron desde Google Ads o la web" cuenta={hoy.anunciosSinResponder.length}>
+            <p className="text-[13px] text-text-3">Esperan respuesta. Pasadas 24 h del último mensaje, WhatsApp solo deja escribirles con plantilla.</p>
+            <ul className="divide-y">
+              {(verTodos ? hoy.anunciosSinResponder : hoy.anunciosSinResponder.slice(0, 5)).map((a) => {
+                const resta = Date.parse(a.vence) - Date.now();
+                return (
+                  <li key={a.conversationId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                    <div className="min-w-0">
+                      <p className="font-semibold">{a.nombre}</p>
+                      <p className="text-[13px] text-text-3">{a.origen}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Badge variant={resta <= POR_VENCER_MS ? "destructive" : "secondary"}>{etiquetaVence(Math.max(0, resta))}</Badge>
+                      <Link href={`/inbox?contact=${a.contactId}`} className={buttonVariants({ size: "sm" })}>
+                        <MessageCircle className="mr-1 h-4 w-4" strokeWidth={1.8} />
+                        Responder
+                      </Link>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+            {hoy.anunciosSinResponder.length > 5 && (
+              <Button size="sm" variant="ghost" onClick={() => setVerTodos(!verTodos)}>
+                {verTodos ? "Ver menos" : `Ver los ${hoy.anunciosSinResponder.length}`}
+              </Button>
+            )}
+          </Bloque>
+        </div>
+      )}
+          {hoy.preagendas.length > 0 && (
+      <Bloque titulo={`${nombreEstado(voc, "visito")} para confirmar`} cuenta={hoy.preagendas.length}>
+        {hoy.preagendas.length === 0 ? (
+          <p className="text-sm text-text-3">No hay turnos esperando confirmación.</p>
+        ) : (
+          <ul className="divide-y">
+            {hoy.preagendas.map((t) => (
+              <li key={t.turnoId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                <div className="min-w-0">
+                  <Link href={`/contacts/${t.contactId}`} className="font-semibold hover:underline">
+                    {t.nombre}
+                  </Link>
+                  <p className="text-[13px] text-text-3">
+                    {cuando(t.inicio, hoy.fecha, hoy.manana)} · {t.profesional} · {t.tipo}
+                    {t.porLaIa ? " · lo dio la IA" : ""}
+                  </p>
+                </div>
+                <div className="flex gap-1.5">
+                  {t.conversationId && (
+                    <Link
+                      href={`/inbox?conversation=${t.conversationId}`}
+                      className={buttonVariants({ variant: "ghost", size: "sm" })}
+                      aria-label={`Abrir el chat de ${t.nombre}`}
+                    >
+                      <MessageCircle className="size-4" />
+                    </Link>
+                  )}
+                  <Button size="sm" onClick={() => void confirmar(t.turnoId, t.nombre)} disabled={enviando === t.turnoId}>
+                    Confirmar
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </Bloque>
+          )}
+      {hoy.sinOrigen.length > 0 && (
+        <div>
+          <Bloque titulo="Primeras consultas sin origen" cuenta={hoy.sinOrigen.length}>
+            <p className="text-[13px] text-text-3">De dónde llegó cada paciente nuevo. Elegilo con un toque, o «No sabe».</p>
+            <ul className="divide-y">
+              {hoy.sinOrigen.map((t) => (
+                <li key={t.turnoId} className="flex flex-wrap items-center justify-between gap-2 py-2.5">
+                  <div className="min-w-0">
+                    <Link href={`/contacts/${t.contactId}`} className="font-semibold hover:underline">
+                      {t.nombre}
+                    </Link>
+                    <p className="text-[13px] text-text-3">
+                      {cuando(t.inicio, hoy.fecha, hoy.manana)} · {t.profesional}
+                    </p>
+                  </div>
+                  <Select
+                    value=""
+                    onValueChange={(v) => v && void ponerOrigen(t, v)}
+                    placeholder="Elegir origen"
+                    aria-label={`Origen de ${t.nombre}`}
+                    disabled={enviando === t.turnoId}
+                    className="w-56"
+                  >
+                    <option value="">Elegir origen</option>
+                    {origenes.map((o) => (
+                      <option key={o} value={o}>
+                        {o}
+                      </option>
+                    ))}
+                    {!origenes.includes(ORIGEN_NO_SABE) && <option value={ORIGEN_NO_SABE}>{ORIGEN_NO_SABE}</option>}
+                  </Select>
+                </li>
+              ))}
+            </ul>
+          </Bloque>
+        </div>
+      )}
+        </div>
+      )}
     </div>
   );
 }

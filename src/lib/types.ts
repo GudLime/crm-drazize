@@ -8,7 +8,15 @@ export type ConversationDto = {
   channel: Channel;
   /** v7 — `deLaEmpresa`: el contacto es de la empresa (tipo «propio»): fuera de los flujos. */
   /** v11 — `paciente`: ya asistió a un turno. */
-  contact: { id: string; name: string; phone: string | null; deLaEmpresa?: boolean; paciente?: boolean };
+  /** Turnos — `doctor`: con quién se atiende (elegido a mano o el de su último turno), con su orden para el color. */
+  contact: {
+    id: string;
+    name: string;
+    phone: string | null;
+    deLaEmpresa?: boolean;
+    paciente?: boolean;
+    doctor?: { id: string; nombre: string; orden: number; aMano: boolean } | null;
+  };
   stageName: string | null;
   /**
    * v8 — La oportunidad del contacto (la abierta, o la última cerrada): su

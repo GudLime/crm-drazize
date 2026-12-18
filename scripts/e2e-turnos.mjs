@@ -375,6 +375,23 @@ try {
   r = await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { medioPago: "cheque" } });
   ok("un medio de pago que no existe: 422", r.status === 422 || r.status === 400, String(r.status));
 
+  // ── Bandeja: con qué doctor se atiende cada chat ─────────────────────
+  const [tReal] = await sql`select profesional_id from turno where contact_id = ${real.contacto} order by inicio desc limit 1`;
+  let lista = (await api("/api/conversations")).json?.conversations ?? [];
+  let cReal = lista.find((c) => c.contact.id === real.contacto);
+  ok("el chat muestra el doctor de su último turno", tReal && cReal?.contact?.doctor?.id === tReal.profesional_id && cReal.contact.doctor.aMano === false, JSON.stringify(cReal?.contact));
+  const otroDoc = [azize, ana].find((x) => x && x !== tReal?.profesional_id);
+  r = await api(`/api/contacts/${real.contacto}`, { method: "PATCH", body: { profesionalId: otroDoc } });
+  lista = (await api("/api/conversations")).json?.conversations ?? [];
+  cReal = lista.find((c) => c.contact.id === real.contacto);
+  ok("la recepción elige otro doctor y gana", r.status === 200 && cReal?.contact?.doctor?.id === otroDoc && cReal.contact.doctor.aMano === true, JSON.stringify(cReal?.contact));
+  r = await api(`/api/contacts/${real.contacto}`, { method: "PATCH", body: { profesionalId: "tpr_no_existe" } });
+  ok("un doctor que no existe: 422", r.status === 422, String(r.status));
+  await api(`/api/contacts/${real.contacto}`, { method: "PATCH", body: { profesionalId: null } });
+  lista = (await api("/api/conversations")).json?.conversations ?? [];
+  cReal = lista.find((c) => c.contact.id === real.contacto);
+  ok("sin elegir, vuelve al de su último turno", cReal?.contact?.doctor?.id === tReal?.profesional_id, JSON.stringify(cReal?.contact));
+
   // ── Laboratorio ───────────────────────────────────────────────────────
   const prueba = await nueva("t", true);
   await ficha(prueba.conv, { profesional: "Ana" });

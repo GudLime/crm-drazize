@@ -16,6 +16,9 @@ export function MenuChat({
   onMarcar,
   onAsignar,
   onCerrar,
+  doctores = [],
+  doctorActual = null,
+  onDoctor,
 }: {
   x: number;
   y: number;
@@ -24,6 +27,10 @@ export function MenuChat({
   onMarcar: (noLeido: boolean) => void;
   onAsignar: () => void;
   onCerrar: () => void;
+  /** Turnos — con qué doctor se atiende: la recepción lo elige y la Bandeja lo pinta de su color. */
+  doctores?: { id: string; nombre: string; color: string }[];
+  doctorActual?: string | null;
+  onDoctor?: (profesionalId: string | null) => void;
 }) {
   const caja = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -45,7 +52,7 @@ export function MenuChat({
     <div
       ref={caja}
       role="menu"
-      style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 110) }}
+      style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 110 - doctores.length * 38) }}
       className="fixed z-50 w-[220px] rounded-xl border border-border-strong bg-popover p-1.5 text-popover-foreground shadow-xl"
     >
       <button
@@ -65,6 +72,28 @@ export function MenuChat({
           <UserPlus className="size-4" strokeWidth={1.7} />
           Asignar a…
         </button>
+      )}
+      {doctores.length > 0 && onDoctor && (
+        <>
+          <p className="px-2.5 pb-1 pt-2 text-[11.5px] font-semibold uppercase tracking-wide text-text-3">Doctor</p>
+          {doctores.map((d) => (
+            <button
+              key={d.id}
+              type="button"
+              role="menuitemradio"
+              aria-checked={doctorActual === d.id}
+              className={item}
+              onClick={() => {
+                onDoctor(doctorActual === d.id ? null : d.id);
+                onCerrar();
+              }}
+            >
+              <span className="size-3 shrink-0 rounded-full" style={{ background: d.color }} />
+              <span className="min-w-0 flex-1 truncate">{d.nombre}</span>
+              {doctorActual === d.id && <span aria-hidden>✓</span>}
+            </button>
+          ))}
+        </>
       )}
     </div>,
     document.body

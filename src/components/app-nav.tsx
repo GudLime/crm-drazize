@@ -118,7 +118,8 @@ export function AppNav({
   const [sonido, setSonido] = useState(true);
 
   const contar = useCallback((lista: ConversacionDeLista[]) => {
-    setUnread(lista.reduce((a, c) => a + c.unreadCount, 0));
+    // Como WhatsApp: el número es de chats sin leer, no de mensajes.
+    setUnread(lista.filter((c) => c.unreadCount > 0).length);
     setChats(lista.filter((c) => c.unreadCount > 0).length);
   }, []);
 

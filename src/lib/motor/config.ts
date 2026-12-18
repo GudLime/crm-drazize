@@ -467,6 +467,14 @@ export const configClienteSchema = z.object({
        * J. Azize»). Lo usa el lector para saber con quién quedó el turno.
        */
       aliasProfesionales: z.record(z.string().min(1).max(40), z.string().min(1).max(120)).default({}),
+      /**
+       * Quien ya escribía antes de usar el CRM (su chat trae mensajes de
+       * antes de `antesDe`) y no llegó por la web: su consulta toma este
+       * origen sola, en vez de quedar «sin origen».
+       */
+      origenPacienteAnterior: z
+        .object({ nombre: z.string().min(1).max(80), antesDe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
+        .optional(),
     })
     .optional(),
   objetos: z.array(objetoSchema).default([]),
