@@ -470,7 +470,7 @@ export function Agenda() {
       )}
 
       {turno && (
-        <DetalleTurno turno={turno} fecha={d.fecha} zona={zona} profesionales={cortos} onCerrar={() => setTurno(null)} onCambio={cargar} />
+        <DetalleTurno turno={turno} fecha={d.fecha} zona={zona} profesionales={cortos} tipos={d.tipos} onCerrar={() => setTurno(null)} onCambio={cargar} />
       )}
       {mover && (
         <ConfirmarMover

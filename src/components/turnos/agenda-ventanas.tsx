@@ -59,6 +59,7 @@ export function DetalleTurno({
   fecha,
   zona,
   profesionales,
+  tipos = [],
   onCerrar,
   onCambio,
 }: {
@@ -66,11 +67,72 @@ export function DetalleTurno({
   fecha: string;
   zona: string;
   profesionales: readonly ProfesionalCorto[];
+  tipos?: readonly { id: string; nombre: string }[];
   onCerrar: () => void;
   onCambio: () => Promise<void> | void;
 }) {
   const voc = useVocabulario();
   const avisar = useAvisoGuardado();
+  // Corregir los datos sin mover el turno: a nombre de quién, tipo, origen y nota.
+  const [editando, setEditando] = useState<{
+    nombre: string;
+    tipoId: string;
+    origen: string;
+    notas: string;
+    tambienContacto: boolean;
+  } | null>(null);
+  const [origenes, setOrigenes] = useState<string[]>([]);
+  useEffect(() => {
+    if (!editando || origenes.length) return;
+    void fetch("/api/origenes")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { origenes: { nombre: string }[] } | null) => setOrigenes(d?.origenes.map((o) => o.nombre) ?? []))
+      .catch(() => {});
+  }, [editando, origenes.length]);
+
+  async function guardarDatos() {
+    if (!editando || !editando.nombre.trim()) return;
+    setEnviando(true);
+    const cambio: Record<string, unknown> = {};
+    if (editando.nombre.trim() !== turno.nombre) cambio.nombre = editando.nombre.trim();
+    if (editando.tipoId && editando.tipoId !== turno.tipoId) cambio.tipoId = editando.tipoId;
+    if (editando.notas.trim() !== (turno.notas ?? "")) cambio.notas = editando.notas.trim() || null;
+    const pedidos: Promise<Response | null>[] = [];
+    if (Object.keys(cambio).length) {
+      pedidos.push(
+        fetch(`/api/turnos/${turno.id}/datos`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify(cambio) }).catch(() => null)
+      );
+    }
+    if (editando.origen && editando.origen !== (turno.origen ?? "")) {
+      pedidos.push(
+        fetch(`/api/contacts/${turno.contactId}/oportunidad`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ oportunidadId: turno.oportunidadId, origen: editando.origen }),
+        }).catch(() => null)
+      );
+    }
+    if (editando.tambienContacto && editando.nombre.trim() !== turno.contactoNombre) {
+      pedidos.push(
+        fetch(`/api/contacts/${turno.contactId}`, {
+          method: "PATCH",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ name: editando.nombre.trim() }),
+        }).catch(() => null)
+      );
+    }
+    const res = await Promise.all(pedidos);
+    setEnviando(false);
+    const mal = res.find((r) => !r?.ok);
+    if (mal !== undefined) {
+      avisar(await mensajeDe(mal, "No se pudo guardar"), "error");
+      return;
+    }
+    avisar(`${editando.nombre.trim()}: datos guardados`);
+    setEditando(null);
+    onCerrar();
+    await onCambio();
+  }
   const [reprogramar, setReprogramar] = useState<{
     fecha: string;
     hora: string;
@@ -157,7 +219,55 @@ export function DetalleTurno({
           )}
         </dl>
 
-        {reprogramar ? (
+        {editando ? (
+          <div className="space-y-3 rounded-lg border p-3">
+            <Campo label="Paciente">
+              <Input value={editando.nombre} onChange={(e) => setEditando({ ...editando, nombre: e.target.value })} maxLength={120} />
+            </Campo>
+            {editando.nombre.trim() !== turno.contactoNombre && (
+              <label className="flex items-center gap-2 text-[13px]">
+                <input
+                  type="checkbox"
+                  checked={editando.tambienContacto}
+                  onChange={(e) => setEditando({ ...editando, tambienContacto: e.target.checked })}
+                />
+                Cambiar también el nombre del contacto («{turno.contactoNombre}»)
+              </label>
+            )}
+            {tipos.length > 0 && (
+              <Campo label="Tipo">
+                <Select value={editando.tipoId} onValueChange={(v) => setEditando({ ...editando, tipoId: v })}>
+                  {tipos.map((x) => (
+                    <option key={x.id} value={x.id}>
+                      {x.nombre}
+                    </option>
+                  ))}
+                </Select>
+              </Campo>
+            )}
+            <Campo label="Origen">
+              <Select value={editando.origen} onValueChange={(v) => setEditando({ ...editando, origen: v })}>
+                <option value="">Sin origen</option>
+                {[...new Set([...(turno.origen ? [turno.origen] : []), ...origenes, ORIGEN_NO_SABE])].map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </Select>
+            </Campo>
+            <Campo label="Nota">
+              <Input value={editando.notas} onChange={(e) => setEditando({ ...editando, notas: e.target.value })} maxLength={500} />
+            </Campo>
+            <div className="flex gap-2">
+              <Button onClick={() => void guardarDatos()} disabled={enviando || !editando.nombre.trim()}>
+                {enviando ? "Guardando…" : "Guardar"}
+              </Button>
+              <Button variant="ghost" onClick={() => setEditando(null)}>
+                Volver
+              </Button>
+            </div>
+          </div>
+        ) : reprogramar ? (
           <div className="space-y-3 rounded-lg border p-3">
             <div className="grid grid-cols-2 gap-2">
               <Campo label="Fecha">
@@ -252,6 +362,23 @@ export function DetalleTurno({
           </div>
         )}
 
+        {!editando && !reprogramar && !cancelando && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() =>
+              setEditando({
+                nombre: turno.nombre,
+                tipoId: turno.tipoId ?? tipos.find((x) => x.nombre === turno.tipoNombre)?.id ?? "",
+                origen: turno.origen ?? "",
+                notas: turno.notas ?? "",
+                tambienContacto: false,
+              })
+            }
+          >
+            Editar datos del turno
+          </Button>
+        )}
         <Link href={`/oportunidades/${turno.oportunidadId}`} className={buttonVariants({ variant: "ghost", size: "sm" })}>
           <ExternalLink className="size-4" /> Ver {voc.singular.toLowerCase()} completo
         </Link>

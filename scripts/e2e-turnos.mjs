@@ -354,6 +354,27 @@ try {
   r = await bot("/api/bot/bookings", { method: "PATCH", body: { conversationId: real.conv, startUtc: utc(DIA, "10:00") } });
   ok("mover un turno por el bot: 409 derivar", r.status === 409 && r.json?.error?.code === "derivar", JSON.stringify(r.json));
 
+  // ── Turnera y datos del turno ─────────────────────────────────────────
+  const cfgT = (await api("/api/turnos/configuracion")).json;
+  const otroTipo = cfgT.tipos.find((x) => x.id !== primera.id);
+  r = await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { nombre: `Paciente real ${sufijo}`, ...(otroTipo ? { tipoId: otroTipo.id } : {}), medioPago: "transferencia", notaInterna: "Pide factura a nombre de la madre" } });
+  ok("se corrigen los datos del turno y se carga la turnera", r.status === 200, JSON.stringify(r.json));
+  let diaT = (await api(`/api/turnos/dia?fecha=${DIA}`)).json;
+  let tT = diaT.profesionales.flatMap((p) => p.turnos).find((t) => t.id === manual?.id);
+  ok("el día trae nombre, tipo, pago y nota", tT?.nombre === `Paciente real ${sufijo}` && (!otroTipo || tT?.tipoNombre === otroTipo.nombre) && tT?.medioPago === "transferencia" && tT?.notaInterna?.includes("factura") && !tT?.notaRespuesta, JSON.stringify(tT));
+  r = await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { notaRespuesta: "Ok, la hago yo" } });
+  diaT = (await api(`/api/turnos/dia?fecha=${DIA}`)).json;
+  tT = diaT.profesionales.flatMap((p) => p.turnos).find((t) => t.id === manual?.id);
+  ok("el doctor responde la nota", r.status === 200 && tT?.notaRespuesta === "Ok, la hago yo" && Boolean(tT?.respuestaAt), JSON.stringify(tT));
+  await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { notaInterna: "Otra cosa" } });
+  diaT = (await api(`/api/turnos/dia?fecha=${DIA}`)).json;
+  tT = diaT.profesionales.flatMap((p) => p.turnos).find((t) => t.id === manual?.id);
+  ok("una nota nueva espera una respuesta nueva", tT?.notaInterna === "Otra cosa" && !tT?.notaRespuesta, JSON.stringify(tT));
+  r = await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { tipoId: "tti_no_existe" } });
+  ok("un tipo que no existe: 422", r.status === 422, JSON.stringify(r.json));
+  r = await api(`/api/turnos/${manual?.id}/datos`, { method: "PATCH", body: { medioPago: "cheque" } });
+  ok("un medio de pago que no existe: 422", r.status === 422 || r.status === 400, String(r.status));
+
   // ── Laboratorio ───────────────────────────────────────────────────────
   const prueba = await nueva("t", true);
   await ficha(prueba.conv, { profesional: "Ana" });

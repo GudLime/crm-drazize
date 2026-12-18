@@ -1029,6 +1029,14 @@ export type TurnoDelDia = {
   ausente: boolean;
   /** Cuántas veces asistió antes (para saber si es paciente nuevo o de control). */
   visitasAntes: number;
+  tipoId: string | null;
+  conversationId: string | null;
+  /** Turnera: medio de pago y la nota interna con el doctor. */
+  medioPago: string | null;
+  notaInterna: string | null;
+  notaAt: string | null;
+  notaRespuesta: string | null;
+  respuestaAt: string | null;
 };
 
 function tiposParaPantalla(config: Configuracion) {
@@ -1100,6 +1108,13 @@ export async function turnosDelDia(organizationId: string, fecha: string) {
     origen: f.origen,
     ausente: esAusente(f.estado, f.motivo),
     visitasAntes: visitas.get(f.t.contactId) ?? 0,
+    tipoId: f.t.tipoId,
+    conversationId: f.t.conversationId,
+    medioPago: f.t.medioPago,
+    notaInterna: f.t.notaInterna,
+    notaAt: f.t.notaAt?.toISOString() ?? null,
+    notaRespuesta: f.t.notaRespuesta,
+    respuestaAt: f.t.respuestaAt?.toISOString() ?? null,
   }));
   const diaSemana = (["sun", "mon", "tue", "wed", "thu", "fri", "sat"] as const)[new Date(`${fecha}T12:00:00Z`).getUTCDay()]!;
   const profesionales = config.profesionales
@@ -1420,4 +1435,58 @@ export async function turnoDeOportunidad(organizationId: string, oportunidadId: 
     .where(scoped(schema.turno.organizationId, organizationId, eq(schema.turno.oportunidadId, oportunidadId)))
     .limit(1);
   return t ?? null;
+}
+
+/**
+ * Los datos de un turno que se corrigen sin moverlo: a nombre de quién, el
+ * tipo, la nota, y lo de la Turnera (medio de pago y la nota interna con el
+ * doctor y su respuesta). Lo que no viene no se toca; un texto vacío borra.
+ */
+export async function actualizarDatosTurno(
+  organizationId: string,
+  turnoId: string,
+  input: {
+    nombre?: string;
+    tipoId?: string;
+    notas?: string | null;
+    medioPago?: "efectivo" | "transferencia" | null;
+    notaInterna?: string | null;
+    notaRespuesta?: string | null;
+  }
+): Promise<void> {
+  const db = getDb();
+  const [t] = await db
+    .select({ id: schema.turno.id })
+    .from(schema.turno)
+    .where(scoped(schema.turno.organizationId, organizationId, eq(schema.turno.id, turnoId)))
+    .limit(1);
+  if (!t) throw new TurnoError(404, "not_found", "Turno no encontrado");
+  const limpio = (v: string | null | undefined) => (v == null ? null : v.trim() || null);
+  const set: Partial<typeof schema.turno.$inferInsert> = { updatedAt: new Date() };
+  if (input.nombre !== undefined) {
+    const n = input.nombre.trim();
+    if (!n) throw new TurnoError(422, "invalid_body", "El nombre no puede quedar vacío");
+    set.nombre = n.slice(0, 120);
+  }
+  if (input.tipoId !== undefined) {
+    const config = await leerConfiguracion(organizationId);
+    const tipo = config.tipos.find((x) => x.id === input.tipoId);
+    if (!tipo) throw new TurnoError(422, "tipo_inexistente", "Ese tipo de consulta no existe");
+    set.tipoId = tipo.id;
+    set.tipoNombre = tipo.nombre;
+  }
+  if (input.notas !== undefined) set.notas = limpio(input.notas)?.slice(0, 500) ?? null;
+  if (input.medioPago !== undefined) set.medioPago = input.medioPago;
+  if (input.notaInterna !== undefined) {
+    set.notaInterna = limpio(input.notaInterna)?.slice(0, 1000) ?? null;
+    set.notaAt = set.notaInterna ? new Date() : null;
+    // Una nota nueva espera una respuesta nueva.
+    set.notaRespuesta = null;
+    set.respuestaAt = null;
+  }
+  if (input.notaRespuesta !== undefined) {
+    set.notaRespuesta = limpio(input.notaRespuesta)?.slice(0, 1000) ?? null;
+    set.respuestaAt = set.notaRespuesta ? new Date() : null;
+  }
+  await db.update(schema.turno).set(set).where(and(eq(schema.turno.id, turnoId), eq(schema.turno.organizationId, organizationId)));
 }

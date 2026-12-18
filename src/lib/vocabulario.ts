@@ -187,6 +187,7 @@ export function nombrePantalla(v: Vocabulario, p: PantallaMenu, porDefecto: stri
 
 const RUTA: Record<PantallaMenu, string> = {
   hoy: "/hoy",
+  turnera: "/turnera",
   inicio: "/inicio",
   inbox: "/inbox",
   pipeline: "/pipeline",
@@ -202,7 +203,7 @@ const RUTA: Record<PantallaMenu, string> = {
 export function rutaDeEntrada(v: Vocabulario): string {
   if (!pantallaOculta(v, "inicio")) return RUTA.inicio;
   // Citas y Turnos dependen de una bandera que este cálculo no ve: no se entra por ahí.
-  const primera = (v.menu.trabajo ?? ["inbox"]).find((p) => !pantallaOculta(v, p) && p !== "bookings" && p !== "turnos");
+  const primera = (v.menu.trabajo ?? ["inbox"]).find((p) => !pantallaOculta(v, p) && p !== "bookings" && p !== "turnos" && p !== "turnera");
   return RUTA[primera ?? "inbox"];
 }
 

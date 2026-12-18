@@ -34,6 +34,14 @@ export type TurnoDia = {
   ausente: boolean;
   origen: string | null;
   visitasAntes: number;
+  tipoId?: string | null;
+  conversationId?: string | null;
+  /** Turnera: medio de pago y la nota interna con el doctor. */
+  medioPago?: string | null;
+  notaInterna?: string | null;
+  notaAt?: string | null;
+  notaRespuesta?: string | null;
+  respuestaAt?: string | null;
 };
 
 export type Tramo = { desde: number; hasta: number };

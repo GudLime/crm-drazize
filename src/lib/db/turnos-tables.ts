@@ -163,6 +163,14 @@ export const turno = pgTable(
     importeCentavos: integer("importe_centavos"),
     /** v11 — Cuándo salió la plantilla de confirmación del día anterior (null = no salió). */
     confirmacionEnviadaAt: timestamp("confirmacion_enviada_at", { withTimezone: true }),
+    /** Turnera — cómo pagó: efectivo | transferencia (null = sin marcar). */
+    medioPago: text("medio_pago"),
+    /** Turnera — nota interna de la recepción para el doctor (nunca le llega al paciente). */
+    notaInterna: text("nota_interna"),
+    notaAt: timestamp("nota_at", { withTimezone: true }),
+    /** Turnera — lo que contesta el doctor a esa nota. */
+    notaRespuesta: text("nota_respuesta"),
+    respuestaAt: timestamp("respuesta_at", { withTimezone: true }),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },
