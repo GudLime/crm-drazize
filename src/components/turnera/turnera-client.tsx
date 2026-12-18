@@ -85,6 +85,15 @@ export function TurneraClient() {
       ...p,
       lista: p.turnos.filter((t) => t.estado !== "perdido" || t.ausente).sort((a, b) => a.desde - b.desde),
     }))
+    .map((p) => ({
+      ...p,
+      // «S/» solo si de verdad va encima de otro turno de ese doctor (no por un bloqueo o fuera de horario).
+      encima: new Set(
+        p.lista
+          .filter((t) => t.sobreturno && p.lista.some((o) => o.id !== t.id && !o.ausente && o.desde < t.desde + t.duracionMinutos && t.desde < o.desde + o.duracionMinutos))
+          .map((t) => t.id)
+      ),
+    }))
     .filter((p) => p.lista.length || p.atencion.length);
   const todos = columnas.flatMap((p) => p.lista);
   const sinResponder = todos.filter((t) => t.notaInterna && !t.notaRespuesta).length;
@@ -137,6 +146,7 @@ export function TurneraClient() {
                   <Fila
                     key={t.id}
                     t={t}
+                    encima={p.encima.has(t.id)}
                     onLlegada={() => void llegada(t)}
                     onTipo={() => cambiarTipo(t)}
                     onPago={(m) => void datos(t, { medioPago: t.medioPago === m ? null : m }, m === "transferencia" ? "Transferencia" : "Efectivo")}
@@ -165,6 +175,7 @@ function Muestra({ className, children }: { className: string; children: React.R
 
 function Fila({
   t,
+  encima,
   onLlegada,
   onTipo,
   onPago,
@@ -173,6 +184,7 @@ function Fila({
   escribiendo,
 }: {
   t: TurnoDia;
+  encima: boolean;
   onLlegada: () => void;
   onTipo: () => void;
   onPago: (m: "efectivo" | "transferencia") => void;
@@ -215,7 +227,7 @@ function Fila({
             primera ? "bg-[#c9f2c7] dark:bg-[#1f4a23]" : "bg-[#c4f1f4] dark:bg-[#11464b]"
           )}
         >
-          {t.sobreturno ? "S/ " : ""}
+          {encima ? "S/ " : ""}
           {t.nombre}
           <span className="ml-2 whitespace-nowrap text-[12px] font-normal text-text-2">{primera ? "Primera consulta" : "Ya atendido"}</span>
         </button>

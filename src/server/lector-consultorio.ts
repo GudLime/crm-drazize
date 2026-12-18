@@ -33,6 +33,7 @@ const respuestaSchema = z.object({
   hora: z.string().nullable().optional(),
   doctor: z.string().nullable().optional(),
   primeraVez: z.boolean().nullable().optional(),
+  paciente: z.string().nullable().optional(),
 });
 
 const RANGO: Record<string, number> = { recibido: 0, en_charlas: 1, conoce_informacion: 2, visito: 3, reservo: 4, compro: 5 };
@@ -112,11 +113,12 @@ export async function leerConsultorio(
         content: [
           "Leés un chat de WhatsApp entre un consultorio médico y un paciente para saber en qué quedó el turno. NO contestás.",
           `Hoy es ${fechaLarga(hoy)}. Profesionales: ${profesionales.map((p) => p.nombre).join(", ")}.${alias ? ` En los chats los nombran así: ${alias}.` : ""}`,
-          'Devolvé SOLO un JSON con {"etapa", "fecha", "hora", "doctor", "primeraVez"}:',
+          'Devolvé SOLO un JSON con {"etapa", "fecha", "hora", "doctor", "primeraVez", "paciente"}:',
           '- etapa: "confirmado" si el Consultorio le dio o le confirmó un turno con día y hora (por ejemplo «Quedamos con este día y horario», «le confirmo el turno», «le agendé el turno para…») y el paciente no lo rechazó; "preagenda" si acordaron día y hora pero el Consultorio dijo que todavía lo tiene que confirmar; "conoce_informacion" si el Consultorio ya le pasó información concreta (valores, horarios disponibles, dirección, forma de pago) y no quedó ningún turno; null si no pasó nada de eso o si el turno se canceló.',
           "- fecha (AAAA-MM-DD) y hora (HH:MM, 24 h) del turno acordado, si el chat las dice. Resolvé «mañana» o «el lunes» con la fecha del mensaje. Si no, null.",
           "- doctor: el nombre exacto de la lista si se sabe con cuál es el turno; si no, null.",
           "- primeraVez: true si es su primera consulta, false si ya se atendió antes en el consultorio, null si no se sabe.",
+          "- paciente: nombre y apellido de quien se va a atender, tal como lo escribieron en el chat (puede no ser quien escribe); null si no lo dijeron.",
           "Mirá lo último que se habló: si después hablaron de otro turno, vale el último. Sin evidencia clara, null.",
         ].join("\n"),
       },
@@ -175,7 +177,8 @@ export async function leerConsultorio(
         profesionalId: profesional!.id,
         tipoId: tipo.id,
         inicio: inicio.toISOString(),
-        nombre: contacto?.name ?? "Paciente",
+        // El nombre que dijeron en el chat; si no, el del contacto (que puede ser un apodo de WhatsApp).
+        nombre: r.data.paciente?.trim().slice(0, 120) || contacto?.name || "Paciente",
         canal: "whatsapp" as const,
         notas: "Lo cargó el CRM leyendo el chat: revisá día, hora y doctor.",
         actor: { fuente: "ia" as const },
