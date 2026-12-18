@@ -122,10 +122,10 @@ export function TurneraClient() {
       </div>
 
       <div className="flex flex-wrap gap-3 text-[12.5px] text-text-3">
-        <Muestra className="bg-[#c9f2c7] dark:bg-[#1f4a23]">Primera consulta</Muestra>
-        <Muestra className="bg-[#c4f1f4] dark:bg-[#11464b]">Paciente ya atendido</Muestra>
-        <Muestra className="bg-[#fff1a8] dark:bg-[#4d4210]">Llegó</Muestra>
-        <Muestra className="bg-[#ffd6e0] dark:bg-[#4f1f2b]">Nota sin responder</Muestra>
+        <Muestra className="bg-[#c9f2c7]">Primera consulta</Muestra>
+        <Muestra className="bg-[#c4f1f4]">Paciente ya atendido</Muestra>
+        <Muestra className="bg-[#e6c200]">Llegó</Muestra>
+        <Muestra className="bg-[#ffd6e0]">Nota sin responder</Muestra>
       </div>
 
       {error && <p className="text-sm text-danger-text">No se pudo cargar la turnera. Se vuelve a intentar sola.</p>}
@@ -215,7 +215,7 @@ function Fila({
   }
 
   return (
-    <li className={cn("space-y-2 px-4 py-2.5", llego && "bg-[#fff1a8] dark:bg-[#4d4210]", t.ausente && "opacity-50")}>
+    <li className={cn("space-y-2 px-4 py-2.5", llego && "border-l-4 border-l-[#e6c200] bg-[#e6c200]/15", t.ausente && "opacity-50")}>
       <div className="flex items-start gap-2">
         <span className="w-12 shrink-0 pt-1 font-mono text-sm tabular-nums">{hora(t)}</span>
         <button
@@ -224,12 +224,12 @@ function Fila({
           title="Tocá para cambiar entre Primera consulta y Paciente ya atendido"
           className={cn(
             "min-w-0 flex-1 rounded-md px-2 py-1 text-left font-semibold",
-            primera ? "bg-[#c9f2c7] dark:bg-[#1f4a23]" : "bg-[#c4f1f4] dark:bg-[#11464b]"
+            primera ? "bg-[#c9f2c7] text-[#123d17]" : "bg-[#c4f1f4] text-[#0b3a3e]"
           )}
         >
           {encima ? "S/ " : ""}
           {t.nombre}
-          <span className="ml-2 whitespace-nowrap text-[12px] font-normal text-text-2">{primera ? "Primera consulta" : "Ya atendido"}</span>
+          <span className="ml-2 whitespace-nowrap text-[12px] font-normal opacity-75">{primera ? "Primera consulta" : "Ya atendido"}</span>
         </button>
       </div>
       <div className="ml-14 flex flex-wrap items-center gap-1">
@@ -258,14 +258,14 @@ function Fila({
         <div
           className={cn(
             "ml-14 rounded-md px-3 py-2 text-sm",
-            t.notaRespuesta ? "bg-muted" : "bg-[#ffd6e0] dark:bg-[#4f1f2b]"
+            t.notaRespuesta ? "bg-muted" : "bg-[#ffd6e0] text-[#4a1020]"
           )}
         >
           <p>
             <span className="font-semibold">Nota:</span> {t.notaInterna}
           </p>
           {t.notaRespuesta ? (
-            <p className="mt-1 text-[var(--success-text)]">
+            <p className="mt-1 font-medium">
               <span className="font-semibold">Respuesta:</span> {t.notaRespuesta}{" "}
               <button type="button" className="text-[12px] text-text-3 underline" onClick={() => abrir("respuesta")}>
                 editar
