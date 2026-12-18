@@ -142,6 +142,20 @@ export function ConversationList({
   }, [conversationsProp]);
   // Turnos — los doctores, para elegir con cuál se atiende cada chat (clic derecho).
   const [doctores, setDoctores] = useState<{ id: string; nombre: string; color: string }[]>([]);
+  // El apellido que comparten todos los doctores no distingue a nadie: se saca
+  // de la etiqueta para que entre en un renglón ("Dr. Leandro J." / "Dr. Leandro").
+  const apellidoComun = (() => {
+    if (doctores.length < 2) return null;
+    const ultimos = doctores.map((d) => d.nombre.trim().split(/\s+/).at(-1) ?? "");
+    const u = ultimos[0];
+    return u && ultimos.every((x) => x === u) ? u : null;
+  })();
+  const nombreCorto = (nombre: string) => {
+    const partes = nombre.trim().split(/\s+/);
+    return apellidoComun && partes.length > 2 && partes.at(-1) === apellidoComun
+      ? partes.slice(0, -1).join(" ")
+      : nombre;
+  };
   useEffect(() => {
     void fetch("/api/turnos/configuracion")
       .then((r) => (r.ok ? r.json() : null))
@@ -662,14 +676,25 @@ export function ConversationList({
               const active = selectedId === c.id;
               return (
                 <li key={c.id} className="relative border-b border-border">
-                  {/* v8 — La barrita del color de la etapa de su oportunidad. */}
-                  {c.oportunidad && (
+                  {/* La barrita del color del doctor que lo atiende (en un consultorio);
+                      sin doctores, la de la etapa de su oportunidad (v8). */}
+                  {c.contact.doctor ? (
                     <span
                       aria-hidden
-                      title={c.stageName ?? undefined}
-                      className="absolute inset-y-0 left-0 z-[1] w-[3px]"
-                      style={{ background: colorDeEtapa(c.oportunidad.estado).solido }}
+                      title={c.contact.doctor.nombre}
+                      className="absolute inset-y-0 left-0 z-[1] w-[4px]"
+                      style={{ background: colorDe(c.contact.doctor.orden) }}
                     />
+                  ) : (
+                    c.oportunidad &&
+                    doctores.length === 0 && (
+                      <span
+                        aria-hidden
+                        title={c.stageName ?? undefined}
+                        className="absolute inset-y-0 left-0 z-[1] w-[3px]"
+                        style={{ background: colorDeEtapa(c.oportunidad.estado).solido }}
+                      />
+                    )
                   )}
                   <button
                     onClick={() => onSelect(c.id)}
@@ -786,11 +811,11 @@ export function ConversationList({
                         )}
                         {c.contact.doctor && (
                           <span
-                            className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
+                            className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
                             style={{ background: colorDe(c.contact.doctor.orden) }}
                             title={c.contact.doctor.aMano ? "Elegido en la Bandeja" : "Por su último turno"}
                           >
-                            {c.contact.doctor.nombre}
+                            {nombreCorto(c.contact.doctor.nombre)}
                           </span>
                         )}
                         {etiquetas && c.contact.paciente && (
