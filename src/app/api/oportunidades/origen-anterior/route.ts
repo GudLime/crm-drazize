@@ -15,7 +15,9 @@ const filas = <T>(r: unknown) => r as unknown as T[];
  * Pone al día el origen de las consultas que quedaron sin origen:
  * 1. Las de quien llegó por la web: el origen de su registro (y Google Ads
  *    gana en todas las suyas si hizo clic en un anuncio).
- * 2. Las de quien ya escribía antes de usar el CRM y no vino por la web:
+ * 2. Las de quien ya era paciente y no vino por la web: escribía antes de
+ *    usar el CRM, su chat empezó con un mensaje del consultorio (un
+ *    recordatorio) o su turno se cargó a mano el primer día (el cuaderno):
  *    «paciente anterior» (el nombre sale de la configuración del cliente).
  * Las de pacientes nuevos sin registro de la web quedan sin origen: esas las
  * elige la recepción. Con `ensayo`, solo cuenta.
@@ -52,10 +54,24 @@ export const POST = withAdmin(async (session, req: Request) => {
       select o.id from oportunidad o
       where o.organization_id = ${org} and o.origen is null and o.contact_id is not null
         and not exists (select 1 from lead_web l where l.organization_id = o.organization_id and l.contact_id = o.contact_id)
-        and exists (
-          select 1 from message m join conversation c on c.id = m.conversation_id
-          where c.organization_id = o.organization_id and c.contact_id = o.contact_id
-            and coalesce(m.wa_timestamp, m.created_at) < ${anterior.antesDe}::timestamp
+        and (
+          -- Ya escribía antes de usar el CRM.
+          exists (
+            select 1 from message m join conversation c on c.id = m.conversation_id
+            where c.organization_id = o.organization_id and c.contact_id = o.contact_id
+              and coalesce(m.wa_timestamp, m.created_at) < ${anterior.antesDe}::timestamp
+          )
+          -- El primer mensaje lo mandó el consultorio (un recordatorio de un turno ya dado): ya era paciente.
+          or (
+            select m.direction from message m join conversation c on c.id = m.conversation_id
+            where c.organization_id = o.organization_id and c.contact_id = o.contact_id
+            order by coalesce(m.wa_timestamp, m.created_at) asc limit 1
+          ) = 'out'
+          -- Sin chat y cargado a mano al empezar (los turnos del cuaderno).
+          or (
+            not exists (select 1 from conversation c where c.organization_id = o.organization_id and c.contact_id = o.contact_id)
+            and o.created_at < ${anterior.antesDe}::timestamp + interval '1 day'
+          )
         )`)
   );
 
