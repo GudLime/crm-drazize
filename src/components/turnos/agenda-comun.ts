@@ -146,7 +146,8 @@ export type Vista = "dia" | "semana" | "mes" | "lista";
  * El color de cada profesional por su orden: el primero lleva el acento de la
  * marca, los demás una paleta fija que se distingue en claro y en oscuro.
  */
-const PALETA = ["var(--accent)", "#0e7490", "#7c3aed", "#b45309", "#be185d", "#15803d"];
+// Los dos primeros bien opuestos (azul y naranja): casi siempre son dos profesionales.
+const PALETA = ["var(--accent)", "#ea580c", "#7c3aed", "#15803d", "#be185d", "#0e7490"];
 export function colorDe(orden: number): string {
   return PALETA[((orden % PALETA.length) + PALETA.length) % PALETA.length]!;
 }
