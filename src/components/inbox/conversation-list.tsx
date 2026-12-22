@@ -151,6 +151,9 @@ export function ConversationList({
     return u && ultimos.every((x) => x === u) ? u : null;
   })();
   const nombreCorto = (nombre: string) => {
+    // Si el cliente les puso un apodo ("padre", "hijo"), la etiqueta dice eso.
+    const apodo = Object.entries(voc.aliasProfesionales).find(([, n]) => n.trim() === nombre.trim())?.[0];
+    if (apodo) return apodo.charAt(0).toUpperCase() + apodo.slice(1);
     const partes = nombre.trim().split(/\s+/);
     return apellidoComun && partes.length > 2 && partes.at(-1) === apellidoComun
       ? partes.slice(0, -1).join(" ")
@@ -813,7 +816,7 @@ export function ConversationList({
                           <span
                             className="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2 py-0.5 text-[11px] font-semibold text-white"
                             style={{ background: colorDe(c.contact.doctor.orden) }}
-                            title={c.contact.doctor.aMano ? "Elegido en la Bandeja" : "Por su último turno"}
+                            title={`${c.contact.doctor.nombre} · ${c.contact.doctor.aMano ? "elegido en la Bandeja" : "por su último turno"}`}
                           >
                             {nombreCorto(c.contact.doctor.nombre)}
                           </span>
