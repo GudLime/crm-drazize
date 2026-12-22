@@ -29,6 +29,7 @@ import {
 import { ESTADOS_ABIERTOS, ESTADOS_ABIERTOS_LISTA, type EstadoOportunidad } from "@/lib/ventas";
 import { cambiarEstadoOportunidad, registrarCreada, type Actor } from "@/server/oportunidad-historial";
 import { origenQueQueda } from "@/lib/leads-web";
+import { SIN_PROFESIONAL } from "@/lib/vocabulario";
 
 /**
  * 072 — Turnos de consultorio: configuración, bloqueos, disponibilidad y toma
@@ -824,6 +825,11 @@ export async function tomarTurno(
         sobreturno,
       })
       .returning();
+    // Si estaba marcado «sin doctor» en la Bandeja, con un turno nuevo ya tiene.
+    await tx
+      .update(schema.contact)
+      .set({ profesionalId: null })
+      .where(scoped(schema.contact.organizationId, organizationId, and(eq(schema.contact.id, input.contactId), eq(schema.contact.profesionalId, SIN_PROFESIONAL))));
     return { op: op!, t: t!, previa: Boolean(previa) };
   });
 

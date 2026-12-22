@@ -165,7 +165,8 @@ export const contact = pgTable(
     waUserId: text("wa_user_id"),
     /**
      * Turnos — el profesional con el que se atiende, elegido a mano en la
-     * Bandeja. Sin elegir, la Bandeja usa el de su último turno.
+     * Bandeja. Sin elegir, la Bandeja usa el de su último turno; `ninguno`
+     * (SIN_PROFESIONAL) lo deja sin doctor hasta que saque otro turno.
      */
     profesionalId: text("profesional_id"),
     name: text("name").notNull(),

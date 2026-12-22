@@ -24,7 +24,7 @@ import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/at
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { derivoLaIa, etiquetaVence, necesitaRespuesta, porVencer } from "@/lib/filtros-bandeja";
 import { useVocabulario } from "@/components/vocabulario";
-import { apodoDe } from "@/lib/vocabulario";
+import { apodoDe, SIN_PROFESIONAL } from "@/lib/vocabulario";
 import type { PestanaBandeja } from "@/lib/motor/config";
 import { Select } from "@/components/ui/select";
 
@@ -177,10 +177,10 @@ export function ConversationList({
     const res = await fetch(`/api/contacts/${c.contact.id}`, {
       method: "PATCH",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ profesionalId }),
+      body: JSON.stringify({ profesionalId: profesionalId ?? SIN_PROFESIONAL }),
     }).catch(() => null);
     if (!res?.ok) return avisar("No se pudo guardar el doctor", "error");
-    avisar(profesionalId ? `${c.contact.name}: ${doctores.find((d) => d.id === profesionalId)?.nombre ?? "doctor"}` : `${c.contact.name}: sin doctor elegido`);
+    avisar(profesionalId ? `${c.contact.name}: ${doctores.find((d) => d.id === profesionalId)?.nombre ?? "doctor"}` : `${c.contact.name}: sin doctor`);
   }
   async function marcar(c: ConversationDto, noLeido: boolean) {
     setMarcadas((m) => ({ ...m, [c.id]: noLeido ? Math.max(c.unreadCount, 1) : 0 }));
@@ -637,7 +637,7 @@ export function ConversationList({
           }}
           onCerrar={() => setMenuChat(null)}
           doctores={doctores}
-          doctorActual={menuChat.c.contact.doctor?.aMano ? menuChat.c.contact.doctor.id : null}
+          doctorActual={menuChat.c.contact.doctor?.id ?? null}
           onDoctor={(id) => void ponerDoctor(menuChat.c, id)}
         />
       )}

@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { z } from "zod";
 import { VALORES_TIPO_CONTACTO, type TipoContacto } from "@/lib/ventas";
 import { cambiarTiposContacto } from "@/server/oportunidades";
+import { SIN_PROFESIONAL } from "@/lib/vocabulario";
 import { apiError, parseBody, withAuth } from "@/lib/api";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
@@ -71,7 +72,7 @@ const patchSchema = z.object({
    * borrara lo recién descubierto al otro.
    */
   ficha: z.record(z.string(), z.unknown()).optional(),
-  /** Turnos — con qué doctor se atiende (lo elige la recepción en la Bandeja); `null` = el de su último turno. */
+  /** Turnos — con qué doctor se atiende (lo elige la recepción en la Bandeja); `null` = el de su último turno; `ninguno` = sin doctor. */
   profesionalId: z.string().min(1).max(40).nullable().optional(),
 });
 
@@ -108,7 +109,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   }
   if (body.data.aiPaused !== undefined) set.aiPaused = body.data.aiPaused;
   if (body.data.profesionalId !== undefined) {
-    if (body.data.profesionalId) {
+    if (body.data.profesionalId && body.data.profesionalId !== SIN_PROFESIONAL) {
       const [p] = await getDb()
         .select({ id: schema.turnoProfesional.id })
         .from(schema.turnoProfesional)

@@ -30,6 +30,7 @@ export function MenuChat({
   /** Turnos — con qué doctor se atiende: la recepción lo elige y la Bandeja lo pinta de su color. */
   doctores?: { id: string; nombre: string; color: string }[];
   doctorActual?: string | null;
+  /** `null` = ninguno. */
   onDoctor?: (profesionalId: string | null) => void;
 }) {
   const caja = useRef<HTMLDivElement>(null);
@@ -52,7 +53,7 @@ export function MenuChat({
     <div
       ref={caja}
       role="menu"
-      style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 110 - doctores.length * 38) }}
+      style={{ left: Math.min(x, window.innerWidth - 230), top: Math.min(y, window.innerHeight - 110 - (doctores.length ? doctores.length + 1 : 0) * 38) }}
       className="fixed z-50 w-[220px] rounded-xl border border-border-strong bg-popover p-1.5 text-popover-foreground shadow-xl"
     >
       <button
@@ -93,6 +94,20 @@ export function MenuChat({
               {doctorActual === d.id && <span aria-hidden>✓</span>}
             </button>
           ))}
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={doctorActual === null}
+            className={item}
+            onClick={() => {
+              if (doctorActual !== null) onDoctor(null);
+              onCerrar();
+            }}
+          >
+            <span className="size-3 shrink-0 rounded-full border border-border-strong" />
+            <span className="min-w-0 flex-1 truncate">Ninguno</span>
+            {doctorActual === null && <span aria-hidden>✓</span>}
+          </button>
         </>
       )}
     </div>,
