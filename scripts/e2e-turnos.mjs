@@ -277,6 +277,33 @@ try {
   const [{ n: alas11 }] = await sql`select count(*)::int n from turno where organization_id = ${org} and profesional_id = ${azize} and inicio = ${once.startUtc}`;
   ok("en la base hay un solo turno de Azize a las 11:00", alas11 === 1, String(alas11));
 
+  // ── Un sobreturno queda ocupando si se cancela el turno de abajo ───────
+  {
+    const alta = (nombre, extra = {}) =>
+      api("/api/turnos", {
+        method: "POST",
+        body: { nombre: `${nombre} ${sufijo}`, telefono: `+54 9 11 ${Math.floor(4000 + Math.random() * 2999)}-${Math.floor(1000 + Math.random() * 8999)}`, profesionalId: azize, tipoId: primera.id, inicio: utc(DIA, "10:00"), forzarHorario: true, ...extra },
+      });
+    const abajo = (await alta("Abajo")).json?.turno;
+    const encima = (await alta("Encima", { sobreturno: true })).json?.turno;
+    creados.contactos.push(abajo?.contactId, encima?.contactId);
+    const c3 = await nueva("s");
+    await ficha(c3.conv, { profesional: "Leandro Azize", tipo_consulta: "Primera consulta" });
+    const ofrece10 = async () => ((await huecos(c3.conv, `&date=${DIA}`)).json?.slots ?? []).some((s) => mismo(s.startUtc, utc(DIA, "10:00")));
+    r = await api(`/api/turnos/${abajo?.id}/estado`, { method: "PATCH", body: { accion: "cancelar" } });
+    ok("se cancela el turno que tenía un sobreturno encima", Boolean(encima?.id) && r.status === 200, JSON.stringify({ abajo, encima, r: r.json }));
+    ok("el agente no ofrece ese horario: lo tiene el sobreturno", !(await ofrece10()));
+    const [oferta] = await sql`select id from turno_ofrecido where conversation_id = ${c3.conv} limit 1`;
+    await sql`update turno_ofrecido set inicio = ${utc(DIA, "10:00")} where id = ${oferta?.id ?? ""}`;
+    r = await reservar(c3.conv, utc(DIA, "10:00"));
+    ok("y si ya lo había ofrecido, tampoco lo reserva (slot_taken)", r.status === 409 && r.json?.error?.code === "slot_taken", JSON.stringify(r.json));
+    r = await api(`/api/turnos/${encima?.id}/estado`, { method: "PATCH", body: { accion: "cancelar" } });
+    ok("cancelado también el sobreturno, el horario vuelve a ofrecerse", r.status === 200 && (await ofrece10()), JSON.stringify(r.json));
+    const ids = [abajo?.id, encima?.id].filter(Boolean);
+    const ops = await sql`delete from turno where id in ${sql(ids)} returning oportunidad_id`;
+    await sql`delete from oportunidad where id in ${sql(ops.map((o) => o.oportunidad_id))}`;
+  }
+
   // ── Bloqueo de un día ────────────────────────────────────────────────
   r = await api("/api/turnos/bloqueos", { method: "POST", body: { profesionalId: azize, desdeFecha: OTRO_DIA, hastaFecha: OTRO_DIA, motivo: "Congreso" } });
   ok("bloquea a Azize un día entero", r.status === 201 && r.json?.bloqueo?.id, JSON.stringify(r.json));

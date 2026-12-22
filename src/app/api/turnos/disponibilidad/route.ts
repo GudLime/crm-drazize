@@ -24,6 +24,7 @@ export const GET = withAuth(async (session, req: Request) =>
       desdeFecha: fecha,
       hastaFecha: fecha,
       ahora: new Date(),
+      ignorarSobreturnos: true,
     });
     return Response.json({ inicios: libres.map((l) => l.inicio) });
   })

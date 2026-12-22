@@ -13,7 +13,7 @@ import { ElegirContacto, type ContactoElegido } from "@/components/reservas/eleg
 import { useVocabulario } from "@/components/vocabulario";
 import { Campo, EstadoPill } from "@/components/ventas/ui";
 import { formatearTelefono } from "@/lib/telefono-formato";
-import { nombreEstado, opcionesEstado } from "@/lib/vocabulario";
+import { nombreConApodo, nombreEstado, opcionesEstado } from "@/lib/vocabulario";
 import { cn } from "@/lib/utils";
 
 /**
@@ -174,7 +174,10 @@ export function TurnosDelDia({
   const todos = useMemo(() => dia?.profesionales.flatMap((p) => p.turnos) ?? [], [dia]);
   if (error) return <p className="text-sm text-danger-text">{error}</p>;
   if (!dia) return <p className="text-sm text-text-3">Cargando…</p>;
-  const d = dia;
+  const d: Dia = {
+    ...dia,
+    profesionales: dia.profesionales.map((p) => ({ ...p, nombre: nombreConApodo(p.nombre, voc.aliasProfesionales) })),
+  };
   const zona = d.zonaHoraria;
   const estados = opcionesEstado(voc);
   const nombreDe = (id: string) => d.profesionales.find((p) => p.id === id)?.nombre ?? "—";
