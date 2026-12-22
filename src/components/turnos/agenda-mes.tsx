@@ -1,5 +1,7 @@
 "use client";
 
+import { useVocabulario } from "@/components/vocabulario";
+import { nombreConApodo } from "@/lib/vocabulario";
 import { colorDe, type Mes } from "./agenda-comun";
 
 /**
@@ -17,7 +19,10 @@ function libresEnTexto(libres: number, escasos: { nombre: string; n: number }[])
 }
 
 export function AgendaMes({ mes, visibles, onDia }: { mes: Mes; visibles: Set<string>; onDia: (fecha: string) => void }) {
-  const profesionales = mes.profesionales.filter((p) => visibles.has(p.id));
+  const voc = useVocabulario();
+  const profesionales = mes.profesionales
+    .filter((p) => visibles.has(p.id))
+    .map((p) => ({ ...p, nombre: nombreConApodo(p.nombre, voc.aliasProfesionales) }));
   const columnas = mes.columnas.length;
   return (
     <section aria-label="Mes" className="overflow-x-auto rounded-xl border bg-card">
@@ -65,7 +70,7 @@ export function AgendaMes({ mes, visibles, onDia }: { mes: Mes; visibles: Set<st
                     <span key={p.id} className="flex items-center justify-between gap-1.5 text-[12.5px]">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
-                        <span className="truncate">{p.nombre}</span>
+                        <span className="truncate" title={p.nombre}>{p.nombre}</span>
                       </span>
                       <span className="whitespace-nowrap text-text-3">No atiende</span>
                     </span>
@@ -78,7 +83,7 @@ export function AgendaMes({ mes, visibles, onDia }: { mes: Mes; visibles: Set<st
                     <span className="flex items-center justify-between gap-1.5 text-[12.5px]">
                       <span className="flex min-w-0 items-center gap-1.5">
                         <span className="size-2.5 shrink-0 rounded-[3px]" style={{ background: color }} />
-                        <span className="truncate">{p.nombre}</span>
+                        <span className="truncate" title={p.nombre}>{p.nombre}</span>
                       </span>
                       <strong className="whitespace-nowrap tabular-nums">
                         {x.dados} de {x.capacidad}

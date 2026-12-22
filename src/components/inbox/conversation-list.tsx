@@ -24,6 +24,7 @@ import { atajoBandeja, esCampoDeTexto, sirveEscribiendo, vecina } from "@/lib/at
 import { hayDialogoAbierto } from "@/components/atajos-globales";
 import { derivoLaIa, etiquetaVence, necesitaRespuesta, porVencer } from "@/lib/filtros-bandeja";
 import { useVocabulario } from "@/components/vocabulario";
+import { apodoDe } from "@/lib/vocabulario";
 import type { PestanaBandeja } from "@/lib/motor/config";
 import { Select } from "@/components/ui/select";
 
@@ -152,8 +153,8 @@ export function ConversationList({
   })();
   const nombreCorto = (nombre: string) => {
     // Si el cliente les puso un apodo ("padre", "hijo"), la etiqueta dice eso.
-    const apodo = Object.entries(voc.aliasProfesionales).find(([, n]) => n.trim() === nombre.trim())?.[0];
-    if (apodo) return apodo.charAt(0).toUpperCase() + apodo.slice(1);
+    const apodo = apodoDe(nombre, voc.aliasProfesionales);
+    if (apodo) return apodo;
     const partes = nombre.trim().split(/\s+/);
     return apellidoComun && partes.length > 2 && partes.at(-1) === apellidoComun
       ? partes.slice(0, -1).join(" ")

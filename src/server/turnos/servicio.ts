@@ -529,7 +529,12 @@ async function ocupadosDe(
   profesionalId: string,
   desde: Date,
   hasta: Date,
-  exceptoTurno?: string
+  exceptoTurno?: string,
+  /**
+   * Para lo que ofrece y reserva el agente: un sobreturno también ocupa. Si se
+   * cancela el turno que tenía debajo, ese horario sigue teniendo un paciente.
+   */
+  conSobreturnos = false
 ): Promise<Rato[]> {
   const turnos = await db
     .select({ id: schema.turno.id, inicio: schema.turno.inicio, duracion: schema.turno.duracionMinutos })
@@ -542,8 +547,8 @@ async function ocupadosDe(
         and(
           eq(schema.turno.profesionalId, profesionalId),
           inArray(schema.oportunidad.estado, ESTADOS_QUE_OCUPAN),
-          // v11 — Un sobreturno va encima de otro: no ocupa.
-          eq(schema.turno.sobreturno, false),
+          // v11 — Un sobreturno va encima de otro: para el equipo no ocupa.
+          conSobreturnos ? undefined : eq(schema.turno.sobreturno, false),
           // Un turno de hasta 8 horas que empezó antes del rango puede pisarlo.
           gt(schema.turno.inicio, new Date(desde.getTime() - 8 * 3_600_000)),
           lt(schema.turno.inicio, hasta)
@@ -617,6 +622,8 @@ export async function huecosLibres(
     ahora: Date;
     /** v11 — Para una persona del equipo: sin aviso mínimo y con al menos este horizonte en días. */
     equipo?: { horizonteDias: number };
+    /** Para el alta a mano: un sobreturno no ocupa (el agente siempre lo cuenta como ocupado). */
+    ignorarSobreturnos?: boolean;
   }
 ): Promise<(InicioConProfesional & { duracionMinutos: number })[]> {
   const { ajustes } = input.config;
@@ -648,7 +655,7 @@ export async function huecosLibres(
         duracionMinutos: duracionCon(input.tipo, p.id),
         ahora: input.ahora,
         avisoMinutos: input.equipo ? 0 : ajustes.avisoMinutos,
-        ocupados: await ocupadosDe(getDb(), organizationId, p.id, rango.desde, rango.hasta),
+        ocupados: await ocupadosDe(getDb(), organizationId, p.id, rango.desde, rango.hasta, undefined, !input.equipo && !input.ignorarSobreturnos),
       }),
     }))
   );
@@ -734,7 +741,9 @@ export async function tomarTurno(
   const creada = await getDb().transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`turno:${organizationId}:${profesional.id}:${fecha}`}))`);
     const rango = rangoUtc(fecha, fecha, zona);
-    const ocupados = sobreturno ? [] : await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta);
+    const ocupados = sobreturno
+      ? []
+      : await ocupadosDe(tx, organizationId, profesional.id, rango.desde, rango.hasta, undefined, input.actor.fuente === "ia" && !input.forzarHorario);
     if (sobreturno) {
       // Va encima de lo que haya: lo decide el equipo con el doctor.
     } else if (input.forzarHorario) {

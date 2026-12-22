@@ -10,6 +10,8 @@ import type { Dia, TurnoDia } from "@/components/turnos/agenda-comun";
 import { sumarDias } from "@/components/turnos/agenda-comun";
 import { fechaLarga } from "@/lib/reservas-agente";
 import { cn } from "@/lib/utils";
+import { useVocabulario } from "@/components/vocabulario";
+import { nombreConApodo } from "@/lib/vocabulario";
 
 /** Cada cuánto se refresca: la miran a la vez la recepción y los consultorios. */
 const REFRESCO_MS = 15_000;
@@ -24,6 +26,7 @@ function hoyEnBA(): string {
 
 export function TurneraClient() {
   const avisar = useAvisoGuardado();
+  const voc = useVocabulario();
   const [fecha, setFecha] = useState(hoyEnBA);
   const [dia, setDia] = useState<Dia | null>(null);
   const [error, setError] = useState(false);
@@ -135,7 +138,7 @@ export function TurneraClient() {
         {columnas.map((p) => (
           <section key={p.id} className="rounded-xl border bg-card">
             <header className="flex items-baseline justify-between gap-2 border-b px-4 py-3">
-              <h3 className="font-semibold">{p.nombre}</h3>
+              <h3 className="font-semibold">{nombreConApodo(p.nombre, voc.aliasProfesionales)}</h3>
               <span className="text-[12.5px] text-text-3">{p.horarioTexto}</span>
             </header>
             {p.lista.length === 0 ? (

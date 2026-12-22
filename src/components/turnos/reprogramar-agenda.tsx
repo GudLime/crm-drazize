@@ -5,6 +5,8 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Ventana } from "@/components/ui/ventana";
+import { useVocabulario } from "@/components/vocabulario";
+import { nombreConApodo } from "@/lib/vocabulario";
 import { AgendaDia } from "./agenda-dia";
 import { aHora, conMayuscula, enZona, fechaLarga, instante, mensajeDe, sumarDias, type Dia } from "./agenda-comun";
 
@@ -23,6 +25,7 @@ export function VentanaReprogramar({
   onListo: () => void;
 }) {
   const [fecha, setFecha] = useState<string | null>(null);
+  const voc = useVocabulario();
   const [dia, setDia] = useState<Dia | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [elegido, setElegido] = useState<{ profesionalId: string; desde: number } | null>(null);
@@ -114,7 +117,9 @@ export function VentanaReprogramar({
             dia.profesionales.some((p) => p.activo) ? (
               <AgendaDia
                 dia={dia}
-                visibles={dia.profesionales.filter((p) => p.activo)}
+                visibles={dia.profesionales
+                  .filter((p) => p.activo)
+                  .map((p) => ({ ...p, nombre: nombreConApodo(p.nombre, voc.aliasProfesionales) }))}
                 elegido={turno.id}
                 onTurno={() => undefined}
                 onBloqueo={() => undefined}
@@ -138,7 +143,7 @@ export function VentanaReprogramar({
           <p className="text-sm">
             {elegido && dia && doctor ? (
               <>
-                Pasa al <strong>{fechaLarga(dia.fecha)}</strong> a las <strong>{aHora(elegido.desde)}</strong> con <strong>{doctor.nombre}</strong>.
+                Pasa al <strong>{fechaLarga(dia.fecha)}</strong> a las <strong>{aHora(elegido.desde)}</strong> con <strong>{nombreConApodo(doctor.nombre, voc.aliasProfesionales)}</strong>.
               </>
             ) : (
               <span className="text-text-3">Todavía no elegiste un horario.</span>

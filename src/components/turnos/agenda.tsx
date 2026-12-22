@@ -9,7 +9,7 @@ import { EmptyState } from "@/components/ui/empty-state";
 import { CalendarClock } from "lucide-react";
 import { useVocabulario } from "@/components/vocabulario";
 import { cn } from "@/lib/utils";
-import { nombreEstado } from "@/lib/vocabulario";
+import { nombreConApodo, nombreEstado } from "@/lib/vocabulario";
 import {
   aHora,
   colorDe,
@@ -140,7 +140,10 @@ export function Agenda() {
     };
   }, [proximo, tipoProx, proxDoctor, dia]);
 
-  const profesionales = useMemo(() => dia?.profesionales ?? [], [dia]);
+  const profesionales = useMemo(
+    () => (dia?.profesionales ?? []).map((p) => ({ ...p, nombre: nombreConApodo(p.nombre, voc.aliasProfesionales) })),
+    [dia, voc.aliasProfesionales],
+  );
   const cortos = profesionales.map((p) => ({
     id: p.id,
     nombre: p.nombre,

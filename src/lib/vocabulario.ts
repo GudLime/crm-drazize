@@ -315,3 +315,15 @@ export function etapasDeLaInstancia<G extends GrupoConEtapas>(
       .map((t) => ({ ...t, nombre: nombreEstado(v, t.estado) })),
   };
 }
+
+/** El apodo de un profesional ("padre" → "Padre"), si el cliente le puso uno. */
+export function apodoDe(nombre: string, alias: Record<string, string>): string | null {
+  const a = Object.entries(alias).find(([, n]) => n.trim() === nombre.trim())?.[0];
+  return a ? a.charAt(0).toUpperCase() + a.slice(1) : null;
+}
+
+/** Cómo se lo nombra en la Agenda y la Turnera: "Padre (Dr. Leandro J. Azize)"; sin apodo, el nombre. */
+export function nombreConApodo(nombre: string, alias: Record<string, string>): string {
+  const apodo = apodoDe(nombre, alias);
+  return apodo ? `${apodo} (${nombre})` : nombre;
+}
