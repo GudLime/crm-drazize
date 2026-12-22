@@ -419,6 +419,15 @@ try {
   cReal = lista.find((c) => c.contact.id === real.contacto);
   ok("sin elegir, vuelve al de su último turno", cReal?.contact?.doctor?.id === tReal?.profesional_id, JSON.stringify(cReal?.contact));
 
+  r = await api(`/api/contacts/${real.contacto}`, { method: "PATCH", body: { profesionalId: "ninguno" } });
+  lista = (await api("/api/conversations")).json?.conversations ?? [];
+  cReal = lista.find((c) => c.contact.id === real.contacto);
+  ok("«Ninguno» lo deja sin doctor aunque tenga turnos", r.status === 200 && cReal && !cReal.contact.doctor, JSON.stringify(cReal?.contact));
+  r = await api("/api/turnos", { method: "POST", body: { nombre: `Vuelve ${sufijo}`, contactId: real.contacto, profesionalId: ana, tipoId: primera.id, inicio: utc(sumar(OTRO_DIA, 14), "10:00"), forzarHorario: true } });
+  lista = (await api("/api/conversations")).json?.conversations ?? [];
+  cReal = lista.find((c) => c.contact.id === real.contacto);
+  ok("con un turno nuevo vuelve a tener doctor", r.status === 201 && cReal?.contact?.doctor?.id === ana, JSON.stringify({ r: r.json, c: cReal?.contact }));
+
   // ── Laboratorio ───────────────────────────────────────────────────────
   const prueba = await nueva("t", true);
   await ficha(prueba.conv, { profesional: "Ana" });

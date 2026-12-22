@@ -327,3 +327,6 @@ export function nombreConApodo(nombre: string, alias: Record<string, string>): s
   const apodo = apodoDe(nombre, alias);
   return apodo ? `${apodo} (${nombre})` : nombre;
 }
+
+/** Turnos — `contact.profesional_id` con esto: la recepción dijo que no se atiende con ninguno (gana al último turno). */
+export const SIN_PROFESIONAL = "ninguno";
