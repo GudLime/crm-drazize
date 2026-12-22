@@ -232,3 +232,12 @@ export type SourceDto = {
 
 /** La fija el dueño; NULL = nadie la ha decidido (no es "media"). */
 export type PriorityValue = "alta" | "media" | "baja";
+
+/** Lo que el formulario «Editar» necesita además del contacto (GET /api/contacts/<id>). */
+export type EdicionContacto = {
+  /** Con un chat, el teléfono es el de ese chat y no se cambia a mano. */
+  telefonoEditable: boolean;
+  /** Turnos — los doctores activos (vacío sin el módulo) y con cuál se atiende. */
+  doctores: { id: string; nombre: string }[];
+  doctorId: string | null;
+};

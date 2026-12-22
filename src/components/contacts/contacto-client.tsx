@@ -4,9 +4,10 @@ import Link from "next/link";
 import { useVolver } from "@/components/volver";
 import { useParams } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
-import { ArrowLeft, Mail, Phone } from "lucide-react";
+import { ArrowLeft, Mail, Pencil, Phone } from "lucide-react";
 import { AnuncioOrigen } from "@/components/anuncio-origen";
 import { ContactAvatar } from "@/components/avatar";
+import { EditDialog, guardarContacto } from "@/components/contacts/contacts-client";
 import { FichaPanel } from "@/components/ficha-panel";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -40,6 +41,8 @@ export function ContactoClient({ reservas = false, turnos = false }: { reservas?
   const [noExiste, setNoExiste] = useState(false);
   const [notas, setNotas] = useState("");
   const [guardando, setGuardando] = useState(false);
+  const [editando, setEditando] = useState(false);
+  const [version, setVersion] = useState(0);
 
   const cargar = useCallback(async () => {
     const res = await fetch(`/api/contacts/${id}`).catch(() => null);
@@ -132,6 +135,9 @@ export function ContactoClient({ reservas = false, turnos = false }: { reservas?
                 </span>
               </div>
             </div>
+            <Button variant="outline" className="h-9 rounded-full" onClick={() => setEditando(true)}>
+              <Pencil className="mr-1.5 size-4" strokeWidth={1.7} /> Editar
+            </Button>
             <Link
               href={`/inbox?contact=${contacto.id}`}
               className="inline-flex h-9 items-center gap-1.5 rounded-full bg-brand px-4 text-sm font-semibold text-brand-fg hover:bg-brand-hover"
@@ -146,7 +152,7 @@ export function ContactoClient({ reservas = false, turnos = false }: { reservas?
           )}
         </section>
 
-        {turnos && <PacienteEnPagina contactId={contacto.id} tarjeta={TARJETA} />}
+        {turnos && <PacienteEnPagina contactId={contacto.id} tarjeta={TARJETA} refreshKey={version} />}
 
         <div className="grid gap-4 md:grid-cols-2">
           <div className="space-y-4">
@@ -186,6 +192,21 @@ export function ContactoClient({ reservas = false, turnos = false }: { reservas?
           </div>
         </div>
       </div>
+      {editando && (
+        <EditDialog
+          contact={contacto}
+          onClose={() => setEditando(false)}
+          onSave={async (cambios) => {
+            const fallo = await guardarContacto(contacto.id, cambios);
+            if (fallo) return fallo;
+            setEditando(false);
+            avisar("Cambios aplicados");
+            await cargar();
+            setVersion((v) => v + 1);
+            return null;
+          }}
+        />
+      )}
     </div>
   );
 }

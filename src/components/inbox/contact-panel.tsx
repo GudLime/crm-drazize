@@ -36,7 +36,7 @@ import { OportunidadPanel } from "@/components/ventas/oportunidad-panel";
 import { SeccionPlegable } from "@/components/ui/seccion-plegable";
 import { DeleteConversationDialog } from "./delete-conversation-dialog";
 import { PacienteYTurnos } from "@/components/turnos/paciente-turnos";
-import { EditDialog } from "@/components/contacts/contacts-client";
+import { EditDialog, guardarContacto } from "@/components/contacts/contacts-client";
 import type { ContactDto } from "@/lib/types";
 
 
@@ -389,13 +389,11 @@ export function ContactPanel({
           contact={contacto}
           onClose={() => setEditando(false)}
           onSave={async (patchBody) => {
-            await fetch(`/api/contacts/${contactId}`, {
-              method: "PATCH",
-              headers: { "content-type": "application/json" },
-              body: JSON.stringify(patchBody),
-            }).catch(() => null);
+            const fallo = await guardarContacto(contactId, patchBody);
+            if (fallo) return fallo;
             setEditando(false);
             void refetch();
+            return null;
           }}
         />
       )}

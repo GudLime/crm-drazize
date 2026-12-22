@@ -1,4 +1,4 @@
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { z } from "zod";
 import { VALORES_TIPO_CONTACTO, type TipoContacto } from "@/lib/ventas";
 import { cambiarTiposContacto } from "@/server/oportunidades";
@@ -19,6 +19,7 @@ import {
   anuncioDelContacto,
   repararImagenSiFalta,
 } from "@/server/attribution/store";
+import { cambioDeTelefono, edicionDelContacto } from "@/server/contacto-edicion";
 import { alcanceDe, noEncontrado, puedeVerContacto } from "@/server/acceso";
 
 export const dynamic = "force-dynamic";
@@ -30,9 +31,10 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
   if (!(await puedeVerContacto(alcanceDe(session), id))) return noEncontrado("Ese contacto");
   const contact = await getContactById(session.organizationId, id);
   if (!contact) return apiError(404, "not_found", "Contacto no encontrado");
-  const [stageRow, anuncio] = await Promise.all([
+  const [stageRow, anuncio, edicion] = await Promise.all([
     getContactStage(session.organizationId, id),
     anuncioDelContacto(session.organizationId, id),
+    edicionDelContacto(session.organizationId, contact),
   ]);
   // 018 — Sin imagen todavía: se reintenta en segundo plano y llega por SSE.
   if (anuncio && !anuncio.imageAssetId) {
@@ -42,6 +44,7 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
     contact: serializeContact(contact, null, null, cuentaComoAnuncio(anuncio)),
     // 018 — de qué anuncio llegó, o null si escribió por su cuenta.
     anuncio,
+    edicion,
     stage: stageRow
       ? {
           id: stageRow.stage.id,
@@ -57,6 +60,8 @@ export const GET = withAuth(async (session, _req: Request, ctx: Params) => {
 const patchSchema = z.object({
   name: z.string().trim().min(1).max(120).optional(),
   notes: z.string().max(4000).nullable().optional(),
+  /** Como lo escriban; `null` lo saca. Solo si la persona no tiene chat (es a dónde se le escribe). */
+  phone: z.string().trim().max(40).nullable().optional(),
   /** 068 — Tipo de contacto (lo decide una persona); `null` = sin clasificar. */
   /** v4 — Lo que la persona es (selección múltiple). Reemplaza la lista. */
   tiposContacto: z.array(z.enum(VALORES_TIPO_CONTACTO as [TipoContacto, ...TipoContacto[]])).max(10).optional(),
@@ -82,6 +87,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   const body = await parseBody(req, patchSchema);
   if (!body.ok) return body.response;
 
+  // Primero lo que puede rebotar, así un error no deja la mitad guardada.
+  let telefono: { phone: string | null; waIdentity: string } | null = null;
+  if (body.data.phone !== undefined) {
+    const cambio = await cambioDeTelefono(session.organizationId, id, body.data.phone);
+    if (!cambio.ok) return apiError(cambio.status, cambio.code, cambio.message);
+    telefono = cambio.set;
+  }
+
   // La ficha va por su propia puerta —la MISMA que usa el cerebro externo en
   // `PUT /api/bot/ficha`— para heredar el merge y las cotas. Escribirla aquí
   // con un `set` plano sería un segundo camino con otras reglas.
@@ -94,7 +107,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     if (!res) return apiError(404, "not_found", "Contacto no encontrado");
   }
 
-  const set: Record<string, unknown> = { updatedAt: new Date() };
+  const set: Record<string, unknown> = { updatedAt: new Date(), ...telefono };
   if (body.data.name !== undefined) {
     set.name = body.data.name;
     // Lo escribio una persona: a partir de aqui WhatsApp ya no lo pisa (#51).
@@ -121,6 +134,7 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
   }
 
   const db = getDb();
+  const anterior = body.data.name !== undefined ? await getContactById(session.organizationId, id) : null;
   const updated = await db
     .update(schema.contact)
     .set(set)
@@ -133,6 +147,14 @@ export const PATCH = withAuth(async (session, req: Request, ctx: Params) => {
     )
     .returning();
   if (!updated[0]) return apiError(404, "not_found", "Contacto no encontrado");
+  // Sus turnos llevan el nombre escrito: los que decían el anterior pasan al
+  // nuevo. Uno a nombre de otra persona (un familiar) queda como está.
+  if (anterior && anterior.name !== updated[0].name) {
+    await db
+      .update(schema.turno)
+      .set({ nombre: updated[0].name })
+      .where(scoped(schema.turno.organizationId, session.organizationId, and(eq(schema.turno.contactId, id), eq(schema.turno.nombre, anterior.name))));
+  }
   // El nombre nuevo se ve enseguida en la Bandeja y en el encabezado del chat.
   if (body.data.name !== undefined || body.data.profesionalId !== undefined) {
     const convs = await getDb()

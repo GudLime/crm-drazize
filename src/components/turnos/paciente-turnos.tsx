@@ -94,8 +94,8 @@ export function PacienteYTurnos({ contactId, refreshKey }: { contactId: string; 
 }
 
 /** Para la página del paciente: el resumen y el historial, lado a lado. */
-export function PacienteEnPagina({ contactId, tarjeta = "rounded-xl border bg-card" }: { contactId: string; tarjeta?: string }) {
-  const h = useHistorialPaciente(contactId);
+export function PacienteEnPagina({ contactId, tarjeta = "rounded-xl border bg-card", refreshKey }: { contactId: string; tarjeta?: string; refreshKey?: number }) {
+  const h = useHistorialPaciente(contactId, refreshKey);
   if (!h) return null;
   return (
     <div className="grid gap-4 md:grid-cols-2">
