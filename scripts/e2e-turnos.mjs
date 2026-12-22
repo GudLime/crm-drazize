@@ -428,6 +428,38 @@ try {
   cReal = lista.find((c) => c.contact.id === real.contacto);
   ok("con un turno nuevo vuelve a tener doctor", r.status === 201 && cReal?.contact?.doctor?.id === ana, JSON.stringify({ r: r.json, c: cReal?.contact }));
 
+  // ── Editar los datos de un paciente desde su ficha ────────────────────
+  {
+    const tel = () => `11 ${Math.floor(4000 + Math.random() * 1999)}-${Math.floor(1000 + Math.random() * 8999)}`;
+    const editar = (id, body) => api(`/api/contacts/${id}`, { method: "PATCH", body });
+    r = await api("/api/turnos", { method: "POST", body: { nombre: `Sin nombre ${sufijo}`, telefono: tel(), profesionalId: azize, tipoId: primera.id, inicio: utc(sumar(OTRO_DIA, 14), "11:00"), forzarHorario: true } });
+    const pac = r.json?.turno?.contactId;
+    creados.contactos.push(pac);
+    let det = (await api(`/api/contacts/${pac}`)).json;
+    ok("sin chat, el teléfono se puede editar y dice su doctor", det?.edicion?.telefonoEditable === true && det.edicion.doctorId === azize && det.edicion.doctores.length >= 2, JSON.stringify(det?.edicion));
+    const nuevo = tel();
+    r = await editar(pac, { name: `Marta Editada ${sufijo}`, email: "marta@ejemplo.com", phone: nuevo, profesionalId: ana });
+    det = (await api(`/api/contacts/${pac}`)).json;
+    ok("guarda nombre, correo, teléfono y doctor", r.status === 200 && det?.contact?.name === `Marta Editada ${sufijo}` && det.contact.email === "marta@ejemplo.com" && det.contact.phone === `549${nuevo.replace(/\D/g, "")}` && det.edicion.doctorId === ana, JSON.stringify(det));
+    const [tp] = await sql`select nombre from turno where contact_id = ${pac}`;
+    ok("su turno pasa al nombre nuevo", tp?.nombre === `Marta Editada ${sufijo}`, JSON.stringify(tp));
+    const h = (await api(`/api/turnos/paciente/${pac}`)).json;
+    ok("el doctor elegido es el habitual", h?.doctorHabitual === "Dra. Ana Prueba", JSON.stringify(h?.doctorHabitual));
+    r = await editar(pac, { name: "No se guarda", phone: "123" });
+    det = (await api(`/api/contacts/${pac}`)).json;
+    ok("un teléfono mal escrito: 422 y no guarda nada", r.status === 422 && det?.contact?.name === `Marta Editada ${sufijo}`, JSON.stringify(r.json));
+    r = await api("/api/contacts", { method: "POST", body: { name: `Otra ${sufijo}`, phone: tel() } });
+    const otraId = r.json?.contact?.id;
+    creados.contactos.push(otraId);
+    r = await editar(otraId, { phone: nuevo });
+    ok("un teléfono que ya es de otra ficha: 409 y dice de quién", r.status === 409 && r.json?.error?.message?.includes("Marta Editada"), JSON.stringify(r.json));
+    r = await editar(otraId, { phone: null });
+    det = (await api(`/api/contacts/${otraId}`)).json;
+    ok("vacío le saca el teléfono", r.status === 200 && det?.contact?.phone === null, JSON.stringify(det?.contact));
+    r = await editar(real.contacto, { phone: tel() });
+    ok("con chat de WhatsApp, el teléfono no se cambia: 409", r.status === 409 && r.json?.error?.code === "telefono_del_chat", JSON.stringify(r.json));
+  }
+
   // ── Laboratorio ───────────────────────────────────────────────────────
   const prueba = await nueva("t", true);
   await ficha(prueba.conv, { profesional: "Ana" });

@@ -1,4 +1,4 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull } from "drizzle-orm";
 import { getDb, schema } from "@/lib/db";
 import { scoped } from "@/lib/db/tenant";
 
@@ -63,7 +63,14 @@ export async function historialDelPaciente(organizationId: string, contactId: st
   const proximo = turnos.find((t) => new Date(t.inicio) >= ahora && (t.estado === "visito" || t.estado === "reservo")) ?? null;
   const porDoctor = new Map<string, number>();
   for (const t of asistidos.length ? asistidos : turnos) porDoctor.set(t.profesional, (porDoctor.get(t.profesional) ?? 0) + 1);
-  const doctorHabitual = [...porDoctor.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
+  // Si la recepción lo eligió (o dijo «Ninguno»), gana eso.
+  const [elegido] = await getDb()
+    .select({ id: schema.contact.profesionalId, nombre: schema.turnoProfesional.nombre })
+    .from(schema.contact)
+    .leftJoin(schema.turnoProfesional, eq(schema.turnoProfesional.id, schema.contact.profesionalId))
+    .where(scoped(schema.contact.organizationId, organizationId, eq(schema.contact.id, contactId)))
+    .limit(1);
+  const doctorHabitual = elegido?.id ? elegido.nombre : [...porDoctor.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
   return {
     turnos,
     primeraConsulta: asistidos[0]?.inicio ?? null,
@@ -81,7 +88,7 @@ export type ResumenTurnos = { ultimo: string | null; proximo: string | null; doc
 export async function resumenDeTurnos(organizationId: string, contactIds: string[], ahora = new Date()): Promise<Map<string, ResumenTurnos>> {
   const out = new Map<string, ResumenTurnos>();
   if (!contactIds.length) return out;
-  const [filas, origenes] = await Promise.all([
+  const [filas, origenes, elegidos] = await Promise.all([
     getDb()
       .select({
         contactId: schema.turno.contactId,
@@ -99,6 +106,11 @@ export async function resumenDeTurnos(organizationId: string, contactIds: string
       .from(schema.oportunidad)
       .where(scoped(schema.oportunidad.organizationId, organizationId, inArray(schema.oportunidad.contactId, contactIds)))
       .orderBy(asc(schema.oportunidad.createdAt)),
+    getDb()
+      .select({ contactId: schema.contact.id, nombre: schema.turnoProfesional.nombre })
+      .from(schema.contact)
+      .leftJoin(schema.turnoProfesional, eq(schema.turnoProfesional.id, schema.contact.profesionalId))
+      .where(scoped(schema.contact.organizationId, organizationId, and(inArray(schema.contact.id, contactIds), isNotNull(schema.contact.profesionalId)))),
   ]);
   const doctores = new Map<string, Map<string, number>>();
   for (const id of contactIds) out.set(id, { ultimo: null, proximo: null, doctor: null, origen: null });
@@ -118,6 +130,11 @@ export async function resumenDeTurnos(organizationId: string, contactIds: string
   for (const [id, m] of doctores) {
     const r = out.get(id);
     if (r) r.doctor = [...m.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? r.doctor;
+  }
+  // El que eligió la recepción (o «Ninguno») gana.
+  for (const e of elegidos) {
+    const r = out.get(e.contactId);
+    if (r) r.doctor = e.nombre;
   }
   for (const o of origenes) {
     const r = o.contactId ? out.get(o.contactId) : undefined;

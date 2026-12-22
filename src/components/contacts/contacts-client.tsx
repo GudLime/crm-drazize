@@ -17,7 +17,8 @@ import {
 } from "lucide-react";
 import { emailOpcionalValido } from "@/lib/email";
 import { AVISO_PASAR_A_EMPRESA, TIPOS_CONTACTO, etiqueta, type TipoContacto } from "@/lib/ventas";
-import type { ContactDto } from "@/lib/types";
+import type { ContactDto, EdicionContacto } from "@/lib/types";
+import { formatearTelefono } from "@/lib/telefono-formato";
 import { cn, formatPhone } from "@/lib/utils";
 import { ContactAvatar } from "@/components/avatar";
 import { Badge } from "@/components/ui/badge";
@@ -46,7 +47,7 @@ import {
   type Segmento,
   type VistaComensales,
 } from "@/lib/reservas";
-import { nombrePantalla, pantallaOculta } from "@/lib/vocabulario";
+import { nombreConApodo, nombrePantalla, pantallaOculta, SIN_PROFESIONAL } from "@/lib/vocabulario";
 import type { Comensales } from "@/server/reservas/comensales";
 
 export function ContactsClient({ reservas = false, turnos = false }: { reservas?: boolean; turnos?: boolean }) {
@@ -359,8 +360,13 @@ export function ContactsClient({ reservas = false, turnos = false }: { reservas?
           contact={editing}
           onClose={() => setEditing(null)}
           onSave={async (patchBody) => {
-            await patch(editing.id, patchBody, "Cambios aplicados");
+            const fallo = await guardarContacto(editing.id, patchBody);
+            if (fallo) return fallo;
+            avisar("Cambios aplicados");
             setEditing(null);
+            setVersion((v) => v + 1);
+            void refetch();
+            return null;
           }}
         />
       )}
@@ -420,7 +426,19 @@ export function ContactsClient({ reservas = false, turnos = false }: { reservas?
   );
 }
 
-/** También lo abre el panel del chat («Editar contacto»). */
+/** Guarda lo editado; devuelve el mensaje del error, o null si quedó. */
+export async function guardarContacto(id: string, cambios: Record<string, unknown>): Promise<string | null> {
+  const res = await fetch(`/api/contacts/${id}`, {
+    method: "PATCH",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify(cambios),
+  }).catch(() => null);
+  if (res?.ok) return null;
+  const d = (await res?.json().catch(() => null)) as { error?: { message?: string } } | null;
+  return d?.error?.message ?? "No se pudieron guardar los cambios";
+}
+
+/** También lo abren el panel del chat («Editar contacto») y la página de la persona. `onSave` devuelve el error a mostrar, o null. */
 export function EditDialog({
   contact,
   onClose,
@@ -434,9 +452,32 @@ export function EditDialog({
     email?: string | null;
     tiposContacto?: TipoContacto[];
     aiPaused?: boolean;
-  }) => Promise<void>;
+    phone?: string | null;
+    profesionalId?: string;
+  }) => Promise<string | null>;
 }) {
   const voc = useVocabulario();
+  const [telefono, setTelefono] = useState(contact.phone ? formatearTelefono(contact.phone) : "");
+  const telefonoInicial = useRef(telefono);
+  const [edicion, setEdicion] = useState<EdicionContacto | null>(null);
+  const [doctor, setDoctor] = useState(SIN_PROFESIONAL);
+  const [error, setError] = useState<string | null>(null);
+  const [guardando, setGuardando] = useState(false);
+  // Si el teléfono se puede tocar y con qué doctor se atiende lo dice el servidor.
+  useEffect(() => {
+    let vivo = true;
+    void fetch(`/api/contacts/${contact.id}`)
+      .then((r) => (r.ok ? (r.json() as Promise<{ edicion?: EdicionContacto }>) : null))
+      .catch(() => null)
+      .then((d) => {
+        if (!vivo || !d?.edicion) return;
+        setEdicion(d.edicion);
+        setDoctor(d.edicion.doctorId ?? SIN_PROFESIONAL);
+      });
+    return () => {
+      vivo = false;
+    };
+  }, [contact.id]);
   const [name, setName] = useState(contact.name);
   const [email, setEmail] = useState(contact.email ?? "");
   const [tiposContacto, setTiposContacto] = useState<string[]>(contact.tiposContacto ?? []);
@@ -465,6 +506,38 @@ export function EditDialog({
               onChange={(e) => setName(e.target.value)}
             />
           </div>
+          <div className="space-y-1.5">
+            <label className="text-sm font-medium" htmlFor="edit-telefono">
+              Teléfono
+            </label>
+            <Input
+              id="edit-telefono"
+              type="tel"
+              autoComplete="off"
+              value={telefono}
+              disabled={!edicion?.telefonoEditable}
+              onChange={(e) => setTelefono(e.target.value)}
+              placeholder="11 5555-5555"
+            />
+            {edicion && !edicion.telefonoEditable && (
+              <p className="text-[11px] text-text-3">Es el número de su chat de WhatsApp, por eso no se cambia.</p>
+            )}
+          </div>
+          {edicion && edicion.doctores.length > 0 && (
+            <div className="space-y-1.5">
+              <label className="text-sm font-medium" htmlFor="edit-doctor">
+                Doctor
+              </label>
+              <Select id="edit-doctor" value={doctor} onValueChange={setDoctor} className="w-full">
+                {edicion.doctores.map((d) => (
+                  <option key={d.id} value={d.id}>
+                    {nombreConApodo(d.nombre, voc.aliasProfesionales)}
+                  </option>
+                ))}
+                <option value={SIN_PROFESIONAL}>Ninguno</option>
+              </Select>
+            </div>
+          )}
           {voc.inmobiliario && (
           <div className="space-y-1.5">
             <label className="text-sm font-medium" htmlFor="edit-tipo">
@@ -534,13 +607,18 @@ export function EditDialog({
           </label>
           <UnirFicha contactId={contact.id} nombre={contact.name} onUnida={onClose} />
         </div>
+        {error && (
+          <p role="alert" className="mt-3 text-[13px] text-danger-text">
+            {error}
+          </p>
+        )}
         <div className="mt-4 flex justify-end gap-2">
           <Button variant="ghost" onClick={onClose}>
             Cancelar
           </Button>
           <Button
-            disabled={!name.trim() || !emailValido}
-            onClick={() => {
+            disabled={!name.trim() || !emailValido || guardando}
+            onClick={async () => {
               // v10 — Pasar a «De la empresa» borra sus oportunidades: se advierte.
               if (
                 tiposContacto.includes("propio") &&
@@ -549,7 +627,9 @@ export function EditDialog({
               ) {
                 return;
               }
-              void onSave({
+              setGuardando(true);
+              setError(null);
+              const fallo = await onSave({
                 name: name.trim(),
                 notes,
                 // Solo si cambió; vacío lo borra.
@@ -562,10 +642,19 @@ export function EditDialog({
                 // Solo si cambió: mandarlo siempre reescribiría el interruptor
                 // de la Bandeja cada vez que alguien corrige un nombre.
                 ...(aiPaused !== (contact.aiPaused ?? false) ? { aiPaused } : {}),
+                ...(edicion?.telefonoEditable && telefono.trim() !== telefonoInicial.current
+                  ? { phone: telefono.trim() || null }
+                  : {}),
+                ...(edicion && doctor !== (edicion.doctorId ?? SIN_PROFESIONAL) ? { profesionalId: doctor } : {}),
               });
+              // Si salió bien, quien lo abrió ya lo cerró.
+              if (fallo) {
+                setError(fallo);
+                setGuardando(false);
+              }
             }}
           >
-            Guardar
+            {guardando ? "Guardando…" : "Guardar"}
           </Button>
         </div>
       </div>
