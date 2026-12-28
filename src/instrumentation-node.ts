@@ -1,3 +1,4 @@
+import { iniciarSeguimientos } from "@/server/seguimientos";
 import { pasarLeadsAVentaAlArrancar } from "@/server/oportunidades";
 import { convertirTareasDeVisitaAlArrancar } from "@/server/agenda/convertir-tareas";
 import { agendaEnabled } from "@/server/agenda/flag";
@@ -143,6 +144,8 @@ export function resumeVentas(): void {
   iniciarLector();
   // v9 — Las plantillas en modo «Automatización» crean sus tareas solas.
   iniciarAutomatizaciones();
+  // Los seguimientos de la IA que esperan a que abra el horario.
+  iniciarSeguimientos();
   // v3 — Los WhatsApp programados de las tareas.
   iniciarTareasProgramadas();
   // v4 — Los contactos que eran «Lead» pasan a tener su oportunidad de Venta.

@@ -7,6 +7,7 @@ import { z } from "zod";
 import { getDb, schema } from "@/lib/db";
 import { apiError, parseBody } from "@/lib/api";
 import { requireBotKey, resolveInstanceOrg } from "@/server/bot/auth";
+import { guardarSiEsDeMadrugada } from "@/server/seguimientos";
 import { SendError, sendText } from "@/server/inbox/send";
 import { guardarRespuestaDePrueba } from "@/server/lab/sandbox";
 import { extraerMarcasFotos } from "@/lib/motor/agente";
@@ -75,6 +76,7 @@ export async function POST(req: Request) {
       handoffAt: schema.conversation.handoffAt,
       handoffReason: schema.conversation.handoffReason,
       lastMessageAt: schema.conversation.lastMessageAt,
+      lastInboundAt: schema.conversation.lastInboundAt,
       isTest: schema.conversation.isTest,
     })
     .from(schema.conversation)
@@ -170,6 +172,21 @@ export async function POST(req: Request) {
     });
     await derivarTrasElTurno();
     return Response.json({ messageId: guardada.messageId, status: "sent" });
+  }
+
+  // Un seguimiento a quien dejó de contestar no sale de madrugada: espera a la
+  // mañana. Al cerebro se le dice que salió; el CRM se hace cargo.
+  if (
+    !turnoPedido &&
+    (await guardarSiEsDeMadrugada({
+      organizationId,
+      conversationId: body.data.conversationId,
+      lastInboundAt: conv.lastInboundAt,
+      lastMessageAt: conv.lastMessageAt,
+      texto,
+    }))
+  ) {
+    return Response.json({ messageId: `programado:${body.data.conversationId}`, status: "scheduled" });
   }
 
   try {

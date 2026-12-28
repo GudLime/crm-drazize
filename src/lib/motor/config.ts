@@ -475,6 +475,21 @@ export const configClienteSchema = z.object({
       origenPacienteAnterior: z
         .object({ nombre: z.string().min(1).max(80), antesDe: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) })
         .optional(),
+      /**
+       * En qué horario pueden salir los seguimientos de la IA a quien dejó de
+       * contestar. El que cae afuera sale cuando abre; `mensaje` reemplaza al
+       * texto guardado si para entonces quedó viejo («mañana a las 8»). Sin
+       * esto salen a cualquier hora.
+       */
+      seguimiento: z
+        .object({
+          desde: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+          hasta: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
+          mensaje: z.string().min(1).max(1000),
+          zona: z.string().min(1).default("America/Argentina/Buenos_Aires"),
+        })
+        .refine((s) => s.desde < s.hasta, "`desde` tiene que ser antes que `hasta`")
+        .optional(),
     })
     .optional(),
   objetos: z.array(objetoSchema).default([]),

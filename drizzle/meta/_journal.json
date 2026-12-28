@@ -610,6 +610,13 @@
       "when": 1795900000000,
       "tag": "0086_contacto_profesional",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1795900100000,
+      "tag": "0087_seguimiento_en_horario",
+      "breakpoints": true
     }
   ]
 }
