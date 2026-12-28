@@ -92,6 +92,11 @@
   "agente": {
     "turnoPedido": "Perfecto, le dejamos pedido el turno para el {turno}. Le pasamos sus datos a la secretaría, que se lo confirma por este medio.",
     "graciaTrasDerivarMin": 5,
+    "seguimiento": {
+      "desde": "09:00",
+      "hasta": "20:00",
+      "mensaje": "Buenos días. Quedamos a disposición para coordinar el turno. Si quiere retomarlo, indíquenos qué día le queda cómodo y le pasamos los horarios disponibles."
+    },
     "aliasProfesionales": {
       "padre": "Dr. Leandro J. Azize",
       "hijo": "Dr. Leandro Azize"
