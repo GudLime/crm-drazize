@@ -32,7 +32,7 @@
         "description": "Sale por el mismo camino que la bandeja y queda marcado como IA. El CRM adapta el texto al canal (en Instagram, Messenger y TikTok le quita el formato). En una conversación de prueba del Laboratorio (`conversation.test` del despacho) la respuesta se GUARDA en el hilo y no se envía.",
         "requestBody": { "required": true, "content": { "application/json": { "schema": { "type": "object", "required": ["conversationId", "text"], "properties": { "conversationId": { "type": "string" }, "text": { "type": "string", "minLength": 1 } } } } } },
         "responses": {
-          "200": { "description": "Enviado (o guardado, en una de prueba)", "content": { "application/json": { "schema": { "type": "object", "properties": { "messageId": { "type": "string" }, "status": { "type": "string", "enum": ["sent"] } }, "required": ["messageId"] } } } },
+          "200": { "description": "Enviado (o guardado, en una de prueba)", "content": { "application/json": { "schema": { "type": "object", "properties": { "messageId": { "type": "string" }, "status": { "type": "string", "enum": ["sent", "scheduled"], "description": "`scheduled`: era un seguimiento fuera del horario del negocio; el CRM lo manda cuando abre." } }, "required": ["messageId"] } } } },
           "404": { "$ref": "#/components/responses/NoEncontrada" },
           "409": { "description": "`ai_paused`: una persona tomó la conversación (no insistas). `window_closed`: la ventana del canal cerró. `message_limit`: el canal no admite más hasta que el cliente escriba (TikTok). `sandbox_violation`: reservado. `no_org`.", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Error" } } } },
           "422": { "$ref": "#/components/responses/Invalido" },

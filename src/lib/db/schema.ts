@@ -427,6 +427,10 @@ export const conversation = pgTable(
     lectorPendienteDesde: timestamp("lector_pendiente_desde"),
     /** 0074 — v7: el último mensaje que ya leyó el lector (no se relee). */
     lectorLeidoHasta: timestamp("lector_leido_hasta"),
+    /** Un seguimiento de la IA que cayó fuera de horario y espera a que abra (`server/seguimientos.ts`). */
+    seguimientoTexto: text("seguimiento_texto"),
+    seguimientoPara: timestamp("seguimiento_para"),
+    seguimientoGuardadoAt: timestamp("seguimiento_guardado_at"),
     createdAt: timestamp("created_at").notNull().defaultNow(),
     updatedAt: timestamp("updated_at").notNull().defaultNow(),
   },

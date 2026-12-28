@@ -14,6 +14,7 @@
  *   node --env-file=.env scripts/e2e-agente-consultorio.mjs
  * Sale con 1 si algo falla. Borra lo que crea.
  */
+import { readFileSync } from "node:fs";
 import { createCipheriv, randomBytes } from "node:crypto";
 import { createServer } from "node:http";
 import postgres from "postgres";
@@ -144,6 +145,35 @@ try {
   ok("la IA se apaga en ese chat (sin marcarlo derivado)", c3.ai_enabled === false && c3.handoff_at === null, JSON.stringify(c3));
   r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cv2, text: "Le pasamos su consulta." } });
   ok("el bot ya no puede hablar encima de la secretaría", r.status === 409, String(r.status));
+
+  // 4. Seguimientos: fuera de horario esperan; una respuesta sale siempre.
+  const horario = JSON.parse(readFileSync(new URL("../clientes/consultorio-prueba.json", import.meta.url), "utf8")).agente?.seguimiento;
+  if (horario) {
+    const hhmm = new Intl.DateTimeFormat("en-GB", { timeZone: "America/Argentina/Buenos_Aires", hour: "2-digit", minute: "2-digit" }).format(new Date());
+    const abierto = hhmm >= horario.desde && hhmm < horario.hasta;
+    const cvS = await chat(`Paciente Callado ${RUN}`);
+    const salientes = async () => (await sql`select text from message where conversation_id = ${cvS} and direction = 'out' order by created_at`).map((m) => m.text);
+    r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cvS, text: "Una respuesta." } });
+    ok("una respuesta sale a cualquier hora", r.status === 200 && (await salientes()).length === 1);
+    await sql`update conversation set last_inbound_at = now() - interval '4 hours', last_message_at = now() - interval '239 minutes' where id = ${cvS}`;
+    r = await api("/api/bot/messages", { method: "POST", bot: true, body: { conversationId: cvS, text: "Cuando guste retomamos." } });
+    if (abierto) {
+      ok("en horario, el seguimiento sale", r.status === 200 && r.json?.status !== "scheduled" && (await salientes()).length === 2, JSON.stringify(r.json));
+      await sql`update agent_profile set enabled = true where organization_id = ${org}`;
+      const guardar = (id, texto, extra = sql`now()`) => sql`update conversation set seguimiento_texto = ${texto}, seguimiento_para = now(), seguimiento_guardado_at = ${extra}, last_message_at = now() - interval '5 hours' where id = ${id}`;
+      const cvT = await chat(`Paciente Contesto ${RUN}`);
+      await guardar(cvS, "Quedaron los horarios que le pasamos.");
+      await guardar(cvT, "No tiene que salir.");
+      await sql`update conversation set last_message_at = now() + interval '1 minute' where id = ${cvT}`;
+      for (let i = 0; i < 75 && (await salientes()).length < 3; i++) await new Promise((x) => setTimeout(x, 1000));
+      ok("el que esperaba sale cuando abre", (await salientes()).at(-1) === "Quedaron los horarios que le pasamos.", JSON.stringify(await salientes()));
+      const [t] = await sql`select (select count(*)::int from message where conversation_id = ${cvT}) as n, seguimiento_para from conversation where id = ${cvT}`;
+      ok("si mientras tanto alguien escribió, no sale", t.n === 0 && t.seguimiento_para === null, JSON.stringify(t));
+    } else {
+      const [g] = await sql`select seguimiento_texto, seguimiento_para > now() as futuro from conversation where id = ${cvS}`;
+      ok("fuera de horario, el seguimiento espera", r.json?.status === "scheduled" && (await salientes()).length === 1 && g.seguimiento_texto === "Cuando guste retomamos." && g.futuro === true, JSON.stringify({ r: r.json, g }));
+    }
+  }
 } catch (err) {
   console.log("✗ error:", err);
   fallas++;
